@@ -40,14 +40,12 @@ export default function TeamDetail({ teamId }: { teamId: string }) {
     const [eTag, setETag] = useState("");
     const [eBio, setEBio] = useState("");
     const [eLogo, setELogo] = useState("");
-    const [eCover, setECover] = useState("");
     const [uploading, setUploading] = useState(false);
     const fileRef = useRef<HTMLInputElement>(null);
-    const coverRef = useRef<HTMLInputElement>(null);
 
     function openEdit() {
         if (!team) return;
-        setEName(team.name); setETag(team.tag); setEBio(team.bio || ""); setELogo(team.logo || ""); setECover(team.coverImage || ""); setErr(""); setEditOpen(true);
+        setEName(team.name); setETag(team.tag); setEBio(team.bio || ""); setELogo(team.logo || ""); setErr(""); setEditOpen(true);
     }
     async function uploadImg(file: File, set: (u: string) => void) {
         setUploading(true); setErr("");
@@ -61,7 +59,7 @@ export default function TeamDetail({ teamId }: { teamId: string }) {
         setBusy(true); setErr("");
         const r = await fetch(`/api/esport/teams/${teamId}`, {
             method: "PATCH", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: eName, tag: eTag, bio: eBio, logo: eLogo || null, coverImage: eCover || null }),
+            body: JSON.stringify({ name: eName, tag: eTag, bio: eBio, logo: eLogo || null }),
         }).then(x => x.json()).catch(() => ({ error: "Tarmoq xatosi" }));
         setBusy(false);
         if (r.error) return setErr(r.error);
@@ -175,7 +173,6 @@ export default function TeamDetail({ teamId }: { teamId: string }) {
 
                 {/* Team card */}
                 <div className="mb-5 overflow-hidden rounded-3xl p-5" style={card}>
-                    {team.coverImage && <div className="-mx-5 -mt-5 mb-4 h-28"><img src={team.coverImage} alt="" className="h-full w-full object-cover" /></div>}
                     <div className="flex items-center gap-4">
                         <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl text-lg font-black text-white" style={team.logo ? undefined : { background: ACCENT }}>
                             {team.logo ? <img src={team.logo} alt="" className="h-full w-full rounded-2xl object-contain" /> : team.tag.slice(0, 3)}
@@ -198,13 +195,6 @@ export default function TeamDetail({ teamId }: { teamId: string }) {
                                 </button>
                                 <input ref={fileRef} type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) uploadLogo(f); }} />
                                 <span className="text-xs text-white/40">{t("td.editLogo")}</span>
-                            </div>
-                            <div className="flex items-center gap-3">
-                                <button onClick={() => coverRef.current?.click()} className="flex h-14 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl" style={soft}>
-                                    {eCover ? <img src={eCover} alt="" className="h-full w-full object-cover" /> : <ImagePlus className="h-5 w-5 text-white/40" />}
-                                </button>
-                                <input ref={coverRef} type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) uploadImg(f, setECover); }} />
-                                <span className="text-xs text-white/40">{t("td.editCover")}</span>
                             </div>
                             <input value={eName} onChange={e => setEName(e.target.value)} placeholder={t("td.editName")} className="w-full rounded-2xl px-4 py-3 text-sm font-semibold text-white outline-none placeholder:text-white/30" style={soft} />
                             <input value={eTag} onChange={e => setETag(e.target.value.toUpperCase())} maxLength={5} placeholder="Teg" className="w-full rounded-2xl px-4 py-3 text-sm font-semibold uppercase text-white outline-none placeholder:text-white/30" style={soft} />
