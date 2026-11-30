@@ -4,7 +4,7 @@
 
 import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { isAllowed, sendMessage, downloadFile, importCsv, buildDailyReport, sendDailyReport } from "@/lib/realtor-bot";
+import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildDailyReport, sendDailyReport } from "@/lib/realtor-bot";
 import { aiText, aiAvailable } from "@/lib/ai";
 
 export const runtime = "nodejs";
@@ -45,7 +45,7 @@ const WELCOME =
     "/stats — snapshotdagi sotuv/xaridor soni\n\n" +
     "📄 CSV yuklash: sotuv yoki xaridor CSV faylini shu chatga yuboring (eski snapshot almashtiriladi).\n" +
     "💬 Savol: masalan \"qaysi tumanda eng arzon kvartira\" — AI joriy data ustida javob beradi.\n\n" +
-    "🕘 Har kuni 09:00da mos juftliklar hisoboti avtomatik keladi.";
+    "🔔 Yangi CSV yuklanishi bilan mos juftliklar hisoboti DARHOL keladi (kunlik takror yo'q).";
 
 async function handle(msg: TgMsg, chatId: number) {
     // CSV hujjat
@@ -62,7 +62,11 @@ async function handle(msg: TgMsg, chatId: number) {
             await sendMessage(chatId, "CSV turini aniqlab bo'lmadi. Sarlavhada 'narx' (sotuv) yoki 'byudjet_min' (xaridor) bo'lishi kerak.");
         } else {
             const label = res.kind === "sale" ? "sotuv e'loni" : "xaridor so'rovi";
-            await sendMessage(chatId, `✅ Import tayyor: <b>${res.count}</b> ta ${label} yangilandi (eski snapshot almashtirildi).`);
+            await sendMessage(chatId, `✅ Import tayyor: <b>${res.count}</b> ta ${label} yangilandi (eski snapshot almashtirildi). Mos juftliklar hisoboti yuborilmoqda...`);
+            // Yangi data kelishi bilan DARHOL mos juftliklar hisobotini barcha qabul
+            // qiluvchilarga yuboramiz (kunlik takror o'rniga — event-driven).
+            const report = await buildDailyReport();
+            await Promise.all(allowedIds().map((id) => sendDailyReport(id, report)));
         }
         return;
     }
