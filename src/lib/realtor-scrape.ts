@@ -86,7 +86,7 @@ function listItemToPartial(it: JListItem): Prisma.RealtorListingCreateInput {
 // upsert qiladi (dedup — gap yo'q), yangi partial yozuvlarni qaytaradi.
 export async function scrapeNewPartials(opts: { region?: number; maxScanPages?: number; deep?: boolean } = {}): Promise<RealtorListing[]> {
     const region = opts.region ?? 59;                 // Toshkent shahri
-    const maxScanPages = opts.maxScanPages ?? (opts.deep ? 160 : 120);
+    const maxScanPages = opts.maxScanPages ?? (opts.deep ? 90 : 120);
 
     const existingRows = await prisma.realtorListing.findMany({ where: { sourceId: { not: null } }, select: { sourceId: true } });
     const existing = new Set<string>(existingRows.map((r) => r.sourceId as string));
