@@ -32,6 +32,21 @@ export async function GET(req: Request) {
         return NextResponse.json({ ok: true, reset, deletedListings: dl, deletedBuyers: dbuyers });
     }
 
+    // Debug: joymee detail/map so'rovlari Vercel'dan qanday status olyapti?
+    if (url.searchParams.get("debug") === "joymee") {
+        const UA = "ForHumo-RealtorMatch/1.0 (internal matching; authorized)";
+        const h = { Accept: "application/json", "User-Agent": UA };
+        const m = await fetch("https://api.joymee.uz/api/v1/announcement/map/?deal_type=102&c_type=request&latitude=41.31&longitude=69.28&radius=20", { headers: h });
+        const mapStatus = m.status;
+        const ids: number[] = m.ok ? (await m.json() as { id: number }[]).map((x) => x.id).slice(0, 6) : [];
+        const det: string[] = [];
+        for (const id of ids) {
+            try { const r = await fetch(`https://api.joymee.uz/api/v1/announcement/${id}/`, { headers: h }); det.push(`${id}:${r.status}`); }
+            catch (e) { det.push(`${id}:ERR:${String(e).slice(0, 40)}`); }
+        }
+        return NextResponse.json({ debug: true, mapStatus, mapIds: ids.length, det });
+    }
+
     const seed = url.searchParams.get("seed") === "1";
     const quiet = seed || url.searchParams.get("quiet") === "1";
 
