@@ -4,7 +4,7 @@
 
 import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildDailyReport, sendDailyReport } from "@/lib/realtor-bot";
+import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildDailyReport, sendDailyReport, buildSellersDump, buildBuyersDump } from "@/lib/realtor-bot";
 import { prelimCandidates } from "@/lib/realtor-match";
 import { enrichMany } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
@@ -45,7 +45,9 @@ const WELCOME =
     "🏘 <b>Rieltor bot</b>\n\n" +
     "📋 Buyruqlar:\n" +
     "/report — hozirgi mos juftliklar hisoboti\n" +
-    "/stats — snapshotdagi sotuv/xaridor soni\n\n" +
+    "/sellers — sotuvchilar (e'lonlar) ro'yxati\n" +
+    "/buyers — xaridorlar (mijozlar) ro'yxati\n" +
+    "/stats — sotuv/xaridor soni\n\n" +
     "📄 CSV yuklash: sotuv yoki xaridor CSV faylini shu chatga yuboring (eski snapshot almashtiriladi).\n" +
     "💬 Savol: masalan \"qaysi tumanda eng arzon kvartira\" — AI joriy data ustida javob beradi.\n\n" +
     "🔔 Yangi CSV yuklanishi bilan mos juftliklar hisoboti DARHOL keladi (kunlik takror yo'q).";
@@ -86,6 +88,8 @@ async function handle(msg: TgMsg, chatId: number) {
 
     if (text === "/start" || text === "/help") { await sendMessage(chatId, WELCOME); return; }
     if (text === "/report") { await sendDailyReport(chatId, await buildDailyReport()); return; }
+    if (text === "/sellers") { await sendMessage(chatId, await buildSellersDump()); return; }
+    if (text === "/buyers") { await sendMessage(chatId, await buildBuyersDump()); return; }
     if (text === "/stats") {
         const [s, b] = await Promise.all([prisma.realtorListing.count(), prisma.realtorBuyer.count()]);
         await sendMessage(chatId, `📊 Hozirgi snapshot — Sotuv: <b>${s}</b> · Xaridor: <b>${b}</b>`);

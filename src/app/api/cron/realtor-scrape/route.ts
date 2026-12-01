@@ -21,6 +21,16 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: "forbidden" }, { status: 401 });
     }
     const url = new URL(req.url);
+
+    // Tozalash (eski/test ma'lumotni olib tashlash): ?reset=buyers|listings|all
+    const reset = url.searchParams.get("reset");
+    if (reset) {
+        let dl = 0, dbuyers = 0;
+        if (reset === "buyers" || reset === "all") dbuyers = (await prisma.realtorBuyer.deleteMany({})).count;
+        if (reset === "listings" || reset === "all") dl = (await prisma.realtorListing.deleteMany({})).count;
+        return NextResponse.json({ ok: true, reset, deletedListings: dl, deletedBuyers: dbuyers });
+    }
+
     const seed = url.searchParams.get("seed") === "1";
     const quiet = seed || url.searchParams.get("quiet") === "1";
 

@@ -282,11 +282,46 @@ function strengthDot(score: number): string {
 function listingHead(l: RealtorListing, i: number): string {
     const bits = [`💰 ${money(l.price, l.currency)}`];
     if (l.rooms != null) bits.push(`${l.rooms} xona`);
+    if (l.sellerName) bits.push(`👤 ${esc(l.sellerName)}`);
     if (l.phone) bits.push(`📞 ${esc(l.phone)}`);
     if (l.link) bits.push(`🔗 <a href="${esc(l.link)}">link</a>`);
     if (l.photos?.length) bits.push(`🖼 ${l.photos.length}`);
     return `${typeIcon(l.propertyType)} <b>${i}. ${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}</b>\n` +
         bits.join(" · ");
+}
+
+// /sellers — sotuvchi (e'lon) ma'lumotini tashlaydi (AI'siz, oddiy ro'yxat). So'nggi N ta.
+export async function buildSellersDump(limit = 30): Promise<string> {
+    const total = await prisma.realtorListing.count();
+    if (!total) return "🏠 Sotuvchi (e'lon) yo'q. Kunlik yig'ish 09:00da avtomatik ishlaydi.";
+    const rows = await prisma.realtorListing.findMany({ orderBy: { listedAt: "desc" }, take: limit });
+    const head = `🏠 <b>Sotuvchilar (e'lonlar): ${total} ta</b> — so'nggi ${rows.length}:\n`;
+    const body = rows.map((l, i) => {
+        const bits = [`💰 ${money(l.price, l.currency)}`];
+        if (l.rooms != null) bits.push(`${l.rooms} xona`);
+        if (l.sellerName) bits.push(`👤 ${esc(l.sellerName)}`);
+        bits.push(l.phone ? `📞 ${esc(l.phone)}` : "📞 —");
+        if (l.link) bits.push(`🔗 <a href="${esc(l.link)}">link</a>`);
+        return `${typeIcon(l.propertyType)} ${i + 1}. ${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}\n${bits.join(" · ")}`;
+    }).join("\n");
+    return head + body;
+}
+
+// /buyers — xaridor (Abduazim mijozlari) ma'lumotini tashlaydi (AI'siz, oddiy ro'yxat).
+export async function buildBuyersDump(limit = 100): Promise<string> {
+    const total = await prisma.realtorBuyer.count();
+    if (!total) return "👤 Xaridor yo'q. Xaridor CSV yuklang (ustunlar: ismi, telefon, byudjet_min, byudjet_max, valyuta, tuman, xonalar, mulk_turi).";
+    const rows = await prisma.realtorBuyer.findMany({ orderBy: { importedAt: "desc" }, take: limit });
+    const head = `👤 <b>Xaridorlar: ${total} ta</b>:\n`;
+    const body = rows.map((b, i) => {
+        const budget = `${money(b.budgetMin, b.currency)}–${money(b.budgetMax, b.currency)}`;
+        const bits = [b.name ? esc(b.name) : "xaridor", `byudjet ${budget}`];
+        if (b.district) bits.push(esc(b.district));
+        if (b.rooms != null) bits.push(`${b.rooms} xona`);
+        if (b.phone) bits.push(`📞 ${esc(b.phone)}`);
+        return `${i + 1}. ${bits.join(" · ")}`;
+    }).join("\n");
+    return head + body;
 }
 // E'longa mos bitta xaridor qatori (chapda mos-kuch belgisi)
 function buyerLine(b: RealtorBuyer, reasons: string[], score: number): string {
