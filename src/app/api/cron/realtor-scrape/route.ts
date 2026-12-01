@@ -21,19 +21,21 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: "forbidden" }, { status: 401 });
     }
     const url = new URL(req.url);
-    const quiet = url.searchParams.get("quiet") === "1" || url.searchParams.get("seed") === "1";
+    const seed = url.searchParams.get("seed") === "1";
+    const quiet = seed || url.searchParams.get("quiet") === "1";
 
-    const newPartials = await scrapeNewPartials({});
+    const newPartials = await scrapeNewPartials({ deep: seed });
     const pruned = await pruneOldListings(45);
 
+    // Seed/quiet — faqat yig'ish (detal/hisobot yo'q, tez). Aks holda nomzodni detallab, mos chiqsa yuboramiz.
     let enriched = 0, matched = 0, sent = 0;
-    if (newPartials.length) {
+    if (!quiet && newPartials.length) {
         const buyers = await prisma.realtorBuyer.findMany({ take: 2000 });
         const candidates = prelimCandidates(newPartials, buyers);
         const enrichedRecs = await enrichMany(candidates, 60);
         enriched = enrichedRecs.length;
 
-        if (!quiet && enrichedRecs.length) {
+        if (enrichedRecs.length) {
             const report = buildNewMatchReport(enrichedRecs, buyers);
             if (report.text) {
                 const ids = allowedIds();

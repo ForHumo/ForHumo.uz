@@ -84,9 +84,9 @@ function listItemToPartial(it: JListItem): Prisma.RealtorListingCreateInput {
 
 // Eng yangi sotuv e'lonlarini LIST'dan (arzon) partial yig'adi. Oldin ko'rilmaganlarni
 // upsert qiladi (dedup — gap yo'q), yangi partial yozuvlarni qaytaradi.
-export async function scrapeNewPartials(opts: { region?: number; maxScanPages?: number } = {}): Promise<RealtorListing[]> {
+export async function scrapeNewPartials(opts: { region?: number; maxScanPages?: number; deep?: boolean } = {}): Promise<RealtorListing[]> {
     const region = opts.region ?? 59;                 // Toshkent shahri
-    const maxScanPages = opts.maxScanPages ?? 120;
+    const maxScanPages = opts.maxScanPages ?? (opts.deep ? 160 : 120);
 
     const existingRows = await prisma.realtorListing.findMany({ where: { sourceId: { not: null } }, select: { sourceId: true } });
     const existing = new Set<string>(existingRows.map((r) => r.sourceId as string));
@@ -108,8 +108,9 @@ export async function scrapeNewPartials(opts: { region?: number; maxScanPages?: 
             partials.push(listItemToPartial(it));
             newOnPage++;
         }
-        if (newOnPage === 0) { if (++knownPages >= 2) break; } else knownPages = 0;
-        await sleep(80);
+        // deep (seed): tanish sahifalarni o'tkazib chuqur yig'adi; oddiy: tanishda to'xtaydi
+        if (!opts.deep && newOnPage === 0) { if (++knownPages >= 2) break; } else knownPages = 0;
+        await sleep(60);
     }
 
     if (!partials.length) return [];
