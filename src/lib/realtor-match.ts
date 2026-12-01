@@ -110,6 +110,23 @@ function normDistrict(s?: string | null): string | null {
     return c;
 }
 
+// Erkin matndan (masalan joymee xaridor sarlavhasi "...яшнобод туманидан") istalgan tumanni
+// ajratadi — tanish tuman aliasi topilsa uni, aks holda null. Xaridorning STRUKTURAVIY tumani
+// ko'pincha uning JOYLASHUVI (istagi emas), shuning uchun istalgan tumanni sarlavhadan olamiz.
+export function extractDistrict(text?: string | null): string | null {
+    if (!text) return null;
+    const c = text.toLowerCase()
+        .replace(/['''ʻ`ʼ]/g, "")
+        .replace(/[^a-zЀ-ӿ\s-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (!c) return null;
+    const padded = ` ${c} `;
+    for (const k of DISTRICT_KEYS) { if (padded.includes(` ${k} `)) return DISTRICT_ALIASES[k]; }
+    for (const k of DISTRICT_KEYS) { if (k.length >= 6 && c.includes(k)) return DISTRICT_ALIASES[k]; }
+    return null;
+}
+
 function normCurrency(s?: string | null): "USD" | "UZS" | null {
     if (!s) return null;
     const k = s.toLowerCase().replace(/[.\s'ʻ]/g, "");

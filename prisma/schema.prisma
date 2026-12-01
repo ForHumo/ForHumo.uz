@@ -5023,6 +5023,7 @@ model RealtorListing {
 // Xaridor so'rovi (import qilingan snapshot)
 model RealtorBuyer {
   id           String    @id @default(cuid())
+  sourceId     String?   @unique              // joymee xaridor-so'rov id (null = Abduazim CSV mijozi)
   link         String?
   propertyType String?
   budgetMin    Float?

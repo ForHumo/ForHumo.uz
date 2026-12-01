@@ -5,8 +5,9 @@
 // bo'lganlarini DETAL qilamiz (telefon + aniq maydon). Himoya/CAPTCHA yo'q; ohista.
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma, RealtorListing } from "@prisma/client";
+import type { Prisma, RealtorListing, RealtorBuyer } from "@prisma/client";
 import { typeFromTitle, roomsFromTitle, areaFromTitle, lastSegment } from "@/lib/realtor-bot";
+import { extractDistrict } from "@/lib/realtor-match";
 
 const API = "https://api.joymee.uz/api/v1";
 const UA = "ForHumo-RealtorMatch/1.0 (internal matching; authorized)";
@@ -28,6 +29,7 @@ interface JListPage { results?: JListItem[] }
 interface JDetail {
     id: number;
     slug?: string;
+    title?: string | null;
     property_type?: number;
     description?: string | null;
     address_line?: string | null;
@@ -35,7 +37,7 @@ interface JDetail {
     ads_at?: string | null;
     location?: { latitude?: number | null; longitude?: number | null } | null;
     district?: { name?: string | null } | null;
-    pricing?: { price?: string | null; currency_display?: string | null } | null;
+    pricing?: { price?: string | null; price_from?: string | number | null; price_to?: string | number | null; currency_display?: string | null } | null;
     detail?: { area_m2?: string | null; room_quantity?: number | null; floor_number?: number | null; floors_count?: number | null } | null;
     seller?: { first_name?: string | null; last_name?: string | null; full_name?: string | null } | null;
     media?: { file?: { url?: string | null } | null }[] | null;
@@ -174,6 +176,76 @@ export async function pruneOldListings(days = 45): Promise<number> {
     const cutoff = new Date(Date.now() - days * 86400000);
     const res = await prisma.realtorListing.deleteMany({
         where: { sourceId: { not: null }, listedAt: { lt: cutoff } },
+    });
+    return res.count;
+}
+
+// ── Joymee XARIDOR so'rovlari (deal_type=102&c_type=request) ──
+// Xaridorlar faqat MAP endpoint orqali keladi (list bo'sh). Map ~14/so'rov cap qiladi, shuning
+// uchun Toshkentni bir necha markazdan skanlaymiz. Byudjet/tur ishonchli; tuman SARLAVHADAN
+// (strukturaviy tuman = xaridor joylashuvi, istagi emas); xona sarlavhadan; telefon detaldan.
+interface JBuyerMarker { id: number }
+const TASHKENT_CENTERS: [number, number][] = [
+    [41.31, 69.28], [41.35, 69.30], [41.28, 69.20], [41.33, 69.24], [41.30, 69.34],
+    [41.26, 69.28], [41.34, 69.21], [41.38, 69.33], [41.29, 69.27], [41.32, 69.31],
+    [41.25, 69.23], [41.36, 69.26],
+];
+
+async function upsertBuyer(d: JDetail | null): Promise<RealtorBuyer | null> {
+    if (!d?.id) return null;
+    const title = d.title || "";
+    const seller = d.seller || {};
+    const name = [seller.first_name, seller.last_name].filter(Boolean).join(" ").trim() || seller.full_name || null;
+    const data: Prisma.RealtorBuyerCreateInput = {
+        sourceId: String(d.id),
+        link: `https://joymee.uz/announcement/${d.slug || d.id}`,
+        propertyType: d.property_type != null ? (PROP_TYPE[d.property_type] || null) : null,
+        budgetMin: numOrNull(d.pricing?.price_from),
+        budgetMax: numOrNull(d.pricing?.price_to),
+        currency: d.pricing?.currency_display || null,
+        rooms: roomsFromTitle(title),
+        district: extractDistrict(title),          // istalgan tuman — sarlavhadan
+        addressText: d.address_line || null,
+        phone: d.phone_number || null,
+        name,
+        note: title || null,
+        requestedAt: d.ads_at ? new Date(d.ads_at) : null,
+    };
+    try {
+        return await prisma.realtorBuyer.upsert({ where: { sourceId: data.sourceId as string }, create: data, update: data });
+    } catch { return null; }
+}
+
+// Joymee xaridorlarini map grid'dan yig'adi, yangilarini detal bilan upsert qiladi.
+export async function scrapeBuyers(opts: { maxNew?: number } = {}): Promise<RealtorBuyer[]> {
+    const maxNew = opts.maxNew ?? 50;
+    const ids = new Set<number>();
+    for (const [la, lo] of TASHKENT_CENTERS) {
+        try {
+            const m = await jget<JBuyerMarker[]>(`/announcement/map/?deal_type=102&c_type=request&latitude=${la}&longitude=${lo}&radius=20`);
+            if (Array.isArray(m)) for (const x of m) if (x?.id) ids.add(x.id);
+        } catch { /* bitta markaz o'tkazib yuboriladi */ }
+        await sleep(60);
+    }
+    const existingRows = await prisma.realtorBuyer.findMany({ where: { sourceId: { not: null } }, select: { sourceId: true } });
+    const existing = new Set<string>(existingRows.map((r) => r.sourceId as string));
+    const newIds = [...ids].filter((id) => !existing.has(String(id))).slice(0, maxNew);
+
+    const out: RealtorBuyer[] = [];
+    for (let i = 0; i < newIds.length; i += 5) {
+        const batch = newIds.slice(i, i + 5);
+        const dets = await Promise.all(batch.map((id) => jget<JDetail>(`/announcement/${id}/`).catch(() => null)));
+        for (const d of dets) { const rec = await upsertBuyer(d); if (rec) out.push(rec); }
+        await sleep(60);
+    }
+    return out;
+}
+
+// Eskirgan joymee xaridor so'rovlarini chiqaradi (CSV mijozlar — sourceId null — tegilmaydi).
+export async function pruneOldBuyers(days = 60): Promise<number> {
+    const cutoff = new Date(Date.now() - days * 86400000);
+    const res = await prisma.realtorBuyer.deleteMany({
+        where: { sourceId: { not: null }, requestedAt: { lt: cutoff } },
     });
     return res.count;
 }

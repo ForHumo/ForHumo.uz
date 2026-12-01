@@ -1,11 +1,12 @@
 // Rieltor — kunlik Joymee auto-yig'ish (Vercel cron, 09:00 Toshkent).
-// Eng yangi e'lonlarni LIST'dan partial yig'adi → xaridorga NOMZOD bo'lganlarini detal
-// (telefon) qiladi → YANGI mos juftlik chiqsa hisobotni botga yuboradi (yangi mos yo'q → jim).
-// Qo'lda: ...?quiet=1 (hisobot yubormasdan yig'ish — seed uchun).
+// SOTUVCHILAR (e'lon) LIST'dan partial + nomzodni detal; XARIDORLAR map'dan detal bilan.
+// YANGI mos juftlik chiqsa hisobotni botga yuboradi (yangi mos yo'q → jim).
+// Qo'lda: ...?seed=1 (chuqur + reportsiz), ?quiet=1 (reportsiz), ?reset=buyers|listings|all.
 
 import { NextResponse } from "next/server";
+import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { scrapeNewPartials, enrichMany, pruneOldListings } from "@/lib/realtor-scrape";
+import { scrapeNewPartials, scrapeBuyers, enrichMany, pruneOldListings, pruneOldBuyers } from "@/lib/realtor-scrape";
 import { prelimCandidates } from "@/lib/realtor-match";
 import { allowedIds, sendDailyReport, buildNewMatchReport } from "@/lib/realtor-bot";
 
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
     }
     const url = new URL(req.url);
 
-    // Tozalash (eski/test ma'lumotni olib tashlash): ?reset=buyers|listings|all
+    // Tozalash: ?reset=buyers|listings|all
     const reset = url.searchParams.get("reset");
     if (reset) {
         let dl = 0, dbuyers = 0;
@@ -34,17 +35,29 @@ export async function GET(req: Request) {
     const seed = url.searchParams.get("seed") === "1";
     const quiet = seed || url.searchParams.get("quiet") === "1";
 
-    const newPartials = await scrapeNewPartials({ deep: seed });
-    const pruned = await pruneOldListings(45);
+    const newListings = await scrapeNewPartials({ deep: seed });
+    const newBuyers = await scrapeBuyers({ maxNew: seed ? 50 : 40 });
+    const prunedL = await pruneOldListings(45);
+    const prunedB = await pruneOldBuyers(60);
 
-    // Seed/quiet — faqat yig'ish (detal/hisobot yo'q, tez). Aks holda nomzodni detallab, mos chiqsa yuboramiz.
+    // Seed/quiet — faqat yig'ish (detal/hisobot yo'q). Aks holda nomzodni detallab, mos chiqsa yuboramiz.
     let enriched = 0, matched = 0, sent = 0;
-    if (!quiet && newPartials.length) {
-        const buyers = await prisma.realtorBuyer.findMany({ take: 2000 });
-        const candidates = prelimCandidates(newPartials, buyers);
-        const enrichedRecs = await enrichMany(candidates, 60);
-        enriched = enrichedRecs.length;
+    if (!quiet && (newListings.length || newBuyers.length)) {
+        const buyers = await prisma.realtorBuyer.findMany({ take: 5000 });
+        const enrichedById = new Map<string, RealtorListing>();
 
+        // Yangi e'lonlar × barcha xaridorlar (Joymee + CSV)
+        if (newListings.length) {
+            for (const r of await enrichMany(prelimCandidates(newListings, buyers), 40)) enrichedById.set(r.id, r);
+        }
+        // Mavjud e'lonlar × YANGI xaridorlar
+        if (newBuyers.length) {
+            const recent = await prisma.realtorListing.findMany({ where: { sourceId: { not: null } }, orderBy: { listedAt: "desc" }, take: 1500 });
+            for (const r of await enrichMany(prelimCandidates(recent, newBuyers), 40)) enrichedById.set(r.id, r);
+        }
+
+        const enrichedRecs = [...enrichedById.values()];
+        enriched = enrichedRecs.length;
         if (enrichedRecs.length) {
             const report = buildNewMatchReport(enrichedRecs, buyers);
             if (report.text) {
@@ -56,5 +69,5 @@ export async function GET(req: Request) {
         }
     }
 
-    return NextResponse.json({ ok: true, added: newPartials.length, enriched, pruned, matched, sent });
+    return NextResponse.json({ ok: true, addedListings: newListings.length, addedBuyers: newBuyers.length, enriched, prunedL, prunedB, matched, sent });
 }

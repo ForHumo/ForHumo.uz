@@ -217,7 +217,7 @@ export async function importCsv(text: string): Promise<ImportResult> {
             note: get(r, "izoh") || null,
         }));
         await withSerializableRetry(async (tx) => {
-            await tx.realtorBuyer.deleteMany({});
+            await tx.realtorBuyer.deleteMany({ where: { sourceId: null } }); // faqat CSV mijozlar; Joymee xaridorlari (sourceId bor) qoladi
             await tx.realtorBuyer.createMany({ data });
         });
         return { kind: "buyer", count: data.length };
