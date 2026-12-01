@@ -32,19 +32,29 @@ export async function GET(req: Request) {
         return NextResponse.json({ ok: true, reset, deletedListings: dl, deletedBuyers: dbuyers });
     }
 
-    // Debug: joymee detail/map so'rovlari Vercel'dan qanday status olyapti?
+    // Debug: Vercel'dan xaridor map grid union + upsert + buyer count
     if (url.searchParams.get("debug") === "joymee") {
         const UA = "ForHumo-RealtorMatch/1.0 (internal matching; authorized)";
         const h = { Accept: "application/json", "User-Agent": UA };
-        const m = await fetch("https://api.joymee.uz/api/v1/announcement/map/?deal_type=102&c_type=request&latitude=41.31&longitude=69.28&radius=20", { headers: h });
-        const mapStatus = m.status;
-        const ids: number[] = m.ok ? (await m.json() as { id: number }[]).map((x) => x.id).slice(0, 6) : [];
-        const det: string[] = [];
-        for (const id of ids) {
-            try { const r = await fetch(`https://api.joymee.uz/api/v1/announcement/${id}/`, { headers: h }); det.push(`${id}:${r.status}`); }
-            catch (e) { det.push(`${id}:ERR:${String(e).slice(0, 40)}`); }
+        const centers: [number, number][] = [[41.31, 69.28], [41.35, 69.30], [41.28, 69.20], [41.33, 69.24], [41.30, 69.34], [41.26, 69.28], [41.34, 69.21], [41.38, 69.33], [41.29, 69.27], [41.32, 69.31], [41.25, 69.23], [41.36, 69.26]];
+        const per: number[] = [];
+        const ids = new Set<number>();
+        for (const [la, lo] of centers) {
+            try {
+                const r = await fetch(`https://api.joymee.uz/api/v1/announcement/map/?deal_type=102&c_type=request&latitude=${la}&longitude=${lo}&radius=20`, { headers: h });
+                if (r.ok) { const m = await r.json() as { id: number }[]; per.push(m.length); for (const x of m) if (x?.id) ids.add(x.id); } else per.push(-r.status);
+            } catch { per.push(-1); }
         }
-        return NextResponse.json({ debug: true, mapStatus, mapIds: ids.length, det });
+        let upsertResult = "none";
+        const first = [...ids][0];
+        if (first != null) {
+            try {
+                const rec = await prisma.realtorBuyer.upsert({ where: { sourceId: String(first) }, create: { sourceId: String(first), name: "dbgtest" }, update: { name: "dbgtest" } });
+                upsertResult = "ok:" + rec.id.slice(0, 8);
+            } catch (e) { upsertResult = "ERR:" + String(e).slice(0, 140); }
+        }
+        const buyerCount = await prisma.realtorBuyer.count();
+        return NextResponse.json({ debug: true, per, union: ids.size, upsertResult, buyerCount });
     }
 
     const seed = url.searchParams.get("seed") === "1";
