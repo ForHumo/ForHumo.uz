@@ -87,7 +87,19 @@ async function handle(msg: TgMsg, chatId: number) {
     const text = (msg.text || "").trim();
 
     if (text === "/start" || text === "/help") { await sendMessage(chatId, WELCOME); return; }
-    if (text === "/report") { await sendDailyReport(chatId, await buildDailyReport()); return; }
+    if (text === "/report") {
+        // Mos e'lonlar telefon bilan chiqsin — nomzodlarni (telefon yo'q) detallaymiz (cap 40)
+        try {
+            const buyers = await prisma.realtorBuyer.findMany({ take: 5000 });
+            const recent = await prisma.realtorListing.findMany({
+                where: { phone: null, sourceId: { not: null } },
+                orderBy: { listedAt: "desc" }, take: 1500,
+            });
+            await enrichMany(prelimCandidates(recent, buyers), 40);
+        } catch { /* detal bo'lmasa ham ko'rsatamiz */ }
+        await sendDailyReport(chatId, await buildDailyReport());
+        return;
+    }
     if (text === "/sellers") { await sendMessage(chatId, await buildSellersDump()); return; }
     if (text === "/buyers") { await sendMessage(chatId, await buildBuyersDump()); return; }
     if (text === "/stats") {
