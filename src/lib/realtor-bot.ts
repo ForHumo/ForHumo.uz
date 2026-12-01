@@ -352,6 +352,43 @@ export async function buildDailyReport(maxListings = 40): Promise<DailyReport> {
     return { text, photos };
 }
 
+// Faqat berilgan (yangi yig'ilgan) e'lonlar bo'yicha mos juftlik hisoboti — kunlik scrape cron
+// ishlatadi. Yangi mos topilmasa bo'sh matn qaytaradi (cron hech narsa yubormaydi — takror yo'q).
+export function buildNewMatchReport(listings: RealtorListing[], buyers: RealtorBuyer[], maxListings = 40): DailyReport {
+    const matches = findMatches(listings, buyers, 1000);
+    if (!matches.length) return { text: "", photos: [] };
+
+    const groups = new Map<string, { listing: RealtorListing; buyers: { buyer: RealtorBuyer; reasons: string[]; score: number }[] }>();
+    for (const m of matches) {
+        let g = groups.get(m.listing.id);
+        if (!g) { g = { listing: m.listing, buyers: [] }; groups.set(m.listing.id, g); }
+        g.buyers.push({ buyer: m.buyer, reasons: m.reasons, score: m.score });
+    }
+
+    const now = new Date().toLocaleString("uz-UZ");
+    const head =
+        `🆕 <b>Yangi mos e'lonlar</b> — ${now}\n` +
+        `Yangi sotuv: ${listings.length} · Mos juftlik: ${matches.length} · Mos e'lon: ${groups.size}\n`;
+
+    const shown = [...groups.values()].slice(0, maxListings);
+    const blocks = shown.map((g, i) => {
+        const label = g.buyers.length > 1 ? `👥 Mos xaridorlar (${g.buyers.length}):` : "👤 Mos xaridor:";
+        const subs = g.buyers.map((x) => buyerLine(x.buyer, x.reasons, x.score)).join("\n");
+        return `${listingHead(g.listing, i + 1)}\n${label}\n${subs}`;
+    });
+    const more = groups.size > shown.length ? `\n\n…va yana ${groups.size - shown.length} ta mos e'lon.` : "";
+
+    const photos = shown
+        .filter((g) => g.listing.photos?.length)
+        .slice(0, 3)
+        .map((g) => ({
+            url: g.listing.photos[0],
+            caption: `${typeIcon(g.listing.propertyType)} ${g.listing.propertyType || "mulk"} · ${g.listing.district || ""} — 💰 ${money(g.listing.price, g.listing.currency)}${g.listing.link ? `\n🔗 ${g.listing.link}` : ""}`,
+        }));
+
+    return { text: head + "\n" + blocks.join("\n\n") + more, photos };
+}
+
 // Hisobotni (matn + top rasmlar) bitta chatga yuboradi
 export async function sendDailyReport(chatId: number | string, report: DailyReport) {
     await sendMessage(chatId, report.text);

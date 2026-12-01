@@ -4996,6 +4996,7 @@ model YukDriver {
 // Sotuvdagi ko'chmas mulk (import qilingan snapshot)
 model RealtorListing {
   id           String    @id @default(cuid())
+  sourceId     String?   @unique              // joymee e'lon id (auto-yig'ish uchun upsert/dedup kaliti)
   link         String?                       // manba havolasi
   propertyType String?                        // kvartira/uy/tijorat/yer...
   price        Float?
