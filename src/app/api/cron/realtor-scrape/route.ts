@@ -32,29 +32,15 @@ export async function GET(req: Request) {
         return NextResponse.json({ ok: true, reset, deletedListings: dl, deletedBuyers: dbuyers });
     }
 
-    // Debug: Vercel'dan xaridor map grid union + upsert + buyer count
-    if (url.searchParams.get("debug") === "joymee") {
-        const UA = "ForHumo-RealtorMatch/1.0 (internal matching; authorized)";
-        const h = { Accept: "application/json", "User-Agent": UA };
-        const centers: [number, number][] = [[41.31, 69.28], [41.35, 69.30], [41.28, 69.20], [41.33, 69.24], [41.30, 69.34], [41.26, 69.28], [41.34, 69.21], [41.38, 69.33], [41.29, 69.27], [41.32, 69.31], [41.25, 69.23], [41.36, 69.26]];
-        const per: number[] = [];
-        const ids = new Set<number>();
-        for (const [la, lo] of centers) {
-            try {
-                const r = await fetch(`https://api.joymee.uz/api/v1/announcement/map/?deal_type=102&c_type=request&latitude=${la}&longitude=${lo}&radius=20`, { headers: h });
-                if (r.ok) { const m = await r.json() as { id: number }[]; per.push(m.length); for (const x of m) if (x?.id) ids.add(x.id); } else per.push(-r.status);
-            } catch { per.push(-1); }
-        }
-        let upsertResult = "none";
-        const first = [...ids][0];
-        if (first != null) {
-            try {
-                const rec = await prisma.realtorBuyer.upsert({ where: { sourceId: String(first) }, create: { sourceId: String(first), name: "dbgtest" }, update: { name: "dbgtest" } });
-                upsertResult = "ok:" + rec.id.slice(0, 8);
-            } catch (e) { upsertResult = "ERR:" + String(e).slice(0, 140); }
-        }
-        const buyerCount = await prisma.realtorBuyer.count();
-        return NextResponse.json({ debug: true, per, union: ids.size, upsertResult, buyerCount });
+    // Holat: baza sotuvchi/xaridor soni (monitoring)
+    if (url.searchParams.get("debug") === "count") {
+        const [listings, buyers, buyersJoymee, listingsWithPhone] = await Promise.all([
+            prisma.realtorListing.count(),
+            prisma.realtorBuyer.count(),
+            prisma.realtorBuyer.count({ where: { sourceId: { not: null } } }),
+            prisma.realtorListing.count({ where: { phone: { not: null } } }),
+        ]);
+        return NextResponse.json({ listings, buyers, buyersJoymee, listingsWithPhone });
     }
 
     const seed = url.searchParams.get("seed") === "1";
