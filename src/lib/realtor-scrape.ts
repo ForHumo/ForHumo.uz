@@ -1,19 +1,30 @@
 // Rieltor — Joymee ochiq JSON API'dan sotuv e'lonlarini AVTO-yig'ish.
 // Ruxsat olingan (2026-12-01, Joymee rahbari — ochiq manba, ichki matching uchun).
-// API: https://api.joymee.uz/api/v1/announcement/  (deal_type=3 sotish, region=59 Toshkent)
-// Himoya/CAPTCHA yo'q; ohista (rate-limit), telefon faqat detalda — ichki qoladi.
+// Strategiya (60s serverless limitiga sig'ish uchun): arzon LIST'dan hamma yangi e'lonni
+// partial yig'amiz (narx+tuman ishonchli, tur/xona title'dan); faqat xaridorga NOMZOD
+// bo'lganlarini DETAL qilamiz (telefon + aniq maydon). Himoya/CAPTCHA yo'q; ohista.
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma, RealtorListing } from "@prisma/client";
+import { typeFromTitle, roomsFromTitle, areaFromTitle, lastSegment } from "@/lib/realtor-bot";
 
 const API = "https://api.joymee.uz/api/v1";
 const UA = "ForHumo-RealtorMatch/1.0 (internal matching; authorized)";
 
-// property_type → bizning matching turi (realtor-match typeFromTitle bilan bir xil kalitlar)
+// property_type → bizning matching turi
 const PROP_TYPE: Record<number, string> = { 1: "kvartira", 2: "uy", 4: "tijorat", 5: "yer" };
 
-interface JListItem { id: number }
-interface JListPage { results?: JListItem[]; total_pages?: number }
+interface JCreatedBy { first_name?: string | null; last_name?: string | null; full_name?: string | null }
+interface JListItem {
+    id: number;
+    title?: string | null;
+    address_line?: string | null;
+    ads_at?: string | null;
+    image?: string | null;
+    created_by?: JCreatedBy | null;
+    pricing?: { price?: string | null; currency_display?: string | null } | null;
+}
+interface JListPage { results?: JListItem[] }
 interface JDetail {
     id: number;
     slug?: string;
@@ -27,7 +38,6 @@ interface JDetail {
     pricing?: { price?: string | null; currency_display?: string | null } | null;
     detail?: { area_m2?: string | null; room_quantity?: number | null; floor_number?: number | null; floors_count?: number | null } | null;
     seller?: { first_name?: string | null; last_name?: string | null; full_name?: string | null } | null;
-    created_by?: { full_name?: string | null } | null;
     media?: { file?: { url?: string | null } | null }[] | null;
 }
 
@@ -45,62 +55,46 @@ function numOrNull(v: unknown): number | null {
     return isFinite(n) ? n : null;
 }
 
-// Joymee detal → RealtorListing yozuvi
-function toListing(d: JDetail): Prisma.RealtorListingCreateInput | null {
-    if (!d?.id) return null;
-    const det = d.detail || {};
-    const loc = d.location || {};
-    const seller = d.seller || {};
-    const sellerName =
-        [seller.first_name, seller.last_name].filter(Boolean).join(" ").trim() ||
-        seller.full_name || d.created_by?.full_name || null;
-    const photos = Array.isArray(d.media)
-        ? d.media.map((m) => m?.file?.url).filter((u): u is string => typeof u === "string")
-        : [];
-    const floor = det.floor_number != null && det.floors_count != null
-        ? `${det.floor_number}/${det.floors_count}` : null;
+// LIST item → PARTIAL yozuv (telefon/lat/lng YO'Q — detaldan keladi)
+function listItemToPartial(it: JListItem): Prisma.RealtorListingCreateInput {
+    const title = it.title || "";
+    const cb = it.created_by;
+    const sellerName = cb ? ([cb.first_name, cb.last_name].filter(Boolean).join(" ").trim() || cb.full_name || null) : null;
     return {
-        sourceId: String(d.id),
-        link: `https://joymee.uz/announcement/${d.slug || d.id}`,
-        propertyType: d.property_type != null ? (PROP_TYPE[d.property_type] || null) : null,
-        price: numOrNull(d.pricing?.price),
-        currency: d.pricing?.currency_display || null,
-        rooms: det.room_quantity ?? null,
-        areaM2: numOrNull(det.area_m2),
-        floor,
-        district: d.district?.name || null,
-        addressText: d.address_line || null,
-        lat: numOrNull(loc.latitude),
-        lng: numOrNull(loc.longitude),
+        sourceId: String(it.id),
+        link: `https://joymee.uz/announcement/${it.id}`,
+        propertyType: typeFromTitle(title),
+        price: numOrNull(it.pricing?.price),
+        currency: it.pricing?.currency_display || null,
+        rooms: roomsFromTitle(title),
+        areaM2: areaFromTitle(title),
+        floor: null,
+        district: lastSegment(it.address_line || "") || null,
+        addressText: it.address_line || null,
+        lat: null, lng: null,
         condition: null,
-        description: d.description || null,
+        description: title || null,
         sellerName,
-        phone: d.phone_number || null,
+        phone: null,
         postedBy: null,
-        listedAt: d.ads_at ? new Date(d.ads_at) : null,
-        photos,
+        listedAt: it.ads_at ? new Date(it.ads_at) : null,
+        photos: it.image ? [it.image] : [],
     };
 }
 
-export interface ScrapeOpts { region?: number; maxNew?: number; maxPages?: number; deep?: boolean }
-export interface ScrapeResult { scanned: number; added: number; records: RealtorListing[] }
+// Eng yangi sotuv e'lonlarini LIST'dan (arzon) partial yig'adi. Oldin ko'rilmaganlarni
+// upsert qiladi (dedup — gap yo'q), yangi partial yozuvlarni qaytaradi.
+export async function scrapeNewPartials(opts: { region?: number; maxScanPages?: number } = {}): Promise<RealtorListing[]> {
+    const region = opts.region ?? 59;                 // Toshkent shahri
+    const maxScanPages = opts.maxScanPages ?? 120;
 
-// Eng yangi sotuv e'lonlarini yig'adi. Oldin ko'rilmaganlarini (sourceId yo'q) detal bilan
-// yuklab upsert qiladi. deep=false (kunlik): ketma-ket 2 sahifa butunlay tanish bo'lsa to'xtaydi
-// (yangilar tugadi). deep=true (seed): maxPages gacha tanishlarni o'tkazib yangilarni yig'adi.
-export async function scrapeNewListings(opts: ScrapeOpts = {}): Promise<ScrapeResult> {
-    const region = opts.region ?? 59;          // Toshkent shahri
-    const maxNew = opts.maxNew ?? 300;
-    const maxPages = opts.maxPages ?? (opts.deep ? 150 : 40);
-
-    const existingRows = await prisma.realtorListing.findMany({
-        where: { sourceId: { not: null } }, select: { sourceId: true },
-    });
+    const existingRows = await prisma.realtorListing.findMany({ where: { sourceId: { not: null } }, select: { sourceId: true } });
     const existing = new Set<string>(existingRows.map((r) => r.sourceId as string));
 
-    const newIds: number[] = [];
+    const partials: Prisma.RealtorListingCreateInput[] = [];
+    const seen = new Set<string>();
     let knownPages = 0;
-    for (let page = 1; page <= maxPages && newIds.length < maxNew; page++) {
+    for (let page = 1; page <= maxScanPages; page++) {
         let data: JListPage;
         try { data = await jget<JListPage>(`/announcement/?deal_type=3&region=${region}&ordering=newest&page=${page}`); }
         catch { break; }
@@ -109,37 +103,72 @@ export async function scrapeNewListings(opts: ScrapeOpts = {}): Promise<ScrapeRe
         let newOnPage = 0;
         for (const it of results) {
             const sid = String(it.id);
-            if (!existing.has(sid) && !newIds.includes(it.id)) { newIds.push(it.id); newOnPage++; }
+            if (existing.has(sid) || seen.has(sid)) continue;
+            seen.add(sid);
+            partials.push(listItemToPartial(it));
+            newOnPage++;
         }
-        if (!opts.deep && newOnPage === 0) { if (++knownPages >= 2) break; } else knownPages = 0;
-        await sleep(120);
+        if (newOnPage === 0) { if (++knownPages >= 2) break; } else knownPages = 0;
+        await sleep(80);
     }
 
-    const toAdd = newIds.slice(0, maxNew);
-    const records: RealtorListing[] = [];
-    for (let i = 0; i < toAdd.length; i += 4) {
-        const batch = toAdd.slice(i, i + 4);
-        const details = await Promise.all(batch.map((id) => jget<JDetail>(`/announcement/${id}/`).catch(() => null)));
-        for (const d of details) {
-            if (!d) continue;
-            const data = toListing(d);
-            if (!data) continue;
-            try {
-                const rec = await prisma.realtorListing.upsert({
-                    where: { sourceId: data.sourceId as string },
-                    create: data,
-                    update: data,
-                });
-                records.push(rec);
-            } catch { /* bitta e'lon o'tkazib yuboriladi */ }
-        }
-        await sleep(120);
-    }
-
-    return { scanned: existing.size + records.length, added: records.length, records };
+    if (!partials.length) return [];
+    await prisma.realtorListing.createMany({ data: partials, skipDuplicates: true });
+    const sids = partials.map((p) => p.sourceId as string);
+    return prisma.realtorListing.findMany({ where: { sourceId: { in: sids } } });
 }
 
-// Eskirgan joymee e'lonlarini (listedAt > N kun) bazadan chiqaradi — baza toza/yangi qoladi.
+// Bitta e'lonni DETAL bilan to'ldiradi (telefon + aniq tur/xona/maydon/qavat/koordinata).
+export async function enrichListing(listing: RealtorListing): Promise<RealtorListing | null> {
+    if (!listing.sourceId) return null;
+    let d: JDetail;
+    try { d = await jget<JDetail>(`/announcement/${listing.sourceId}/`); } catch { return null; }
+    if (!d?.id) return null;
+    const det = d.detail || {};
+    const loc = d.location || {};
+    const seller = d.seller || {};
+    const sellerName =
+        [seller.first_name, seller.last_name].filter(Boolean).join(" ").trim() || seller.full_name || listing.sellerName;
+    const photos = Array.isArray(d.media)
+        ? d.media.map((m) => m?.file?.url).filter((u): u is string => typeof u === "string")
+        : listing.photos;
+    const floor = det.floor_number != null && det.floors_count != null ? `${det.floor_number}/${det.floors_count}` : listing.floor;
+    try {
+        return await prisma.realtorListing.update({
+            where: { id: listing.id },
+            data: {
+                link: `https://joymee.uz/announcement/${d.slug || listing.sourceId}`,
+                propertyType: d.property_type != null ? (PROP_TYPE[d.property_type] || listing.propertyType) : listing.propertyType,
+                rooms: det.room_quantity ?? listing.rooms,
+                areaM2: numOrNull(det.area_m2) ?? listing.areaM2,
+                floor,
+                district: d.district?.name || listing.district,
+                addressText: d.address_line || listing.addressText,
+                lat: numOrNull(loc.latitude),
+                lng: numOrNull(loc.longitude),
+                description: d.description || listing.description,
+                sellerName,
+                phone: d.phone_number || null,
+                photos: photos.length ? photos : listing.photos,
+            },
+        });
+    } catch { return null; }
+}
+
+// Nomzodlarni (telefon yo'q) detal bilan to'ldiradi — kichik konkurentlik, cap.
+export async function enrichMany(candidates: RealtorListing[], cap = 60): Promise<RealtorListing[]> {
+    const list = candidates.slice(0, cap);
+    const out: RealtorListing[] = [];
+    for (let i = 0; i < list.length; i += 5) {
+        const batch = list.slice(i, i + 5);
+        const rs = await Promise.all(batch.map((c) => enrichListing(c)));
+        for (const r of rs) if (r) out.push(r);
+        await sleep(80);
+    }
+    return out;
+}
+
+// Eskirgan joymee e'lonlarini (listedAt > N kun) bazadan chiqaradi.
 export async function pruneOldListings(days = 45): Promise<number> {
     const cutoff = new Date(Date.now() - days * 86400000);
     const res = await prisma.realtorListing.deleteMany({

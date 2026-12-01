@@ -104,7 +104,7 @@ function currencyFromText(s?: string): string | null {
     if (/so'?m|сум|uzs|сўм/i.test(s)) return "so'm";
     return null;
 }
-function typeFromTitle(t?: string): string | null {
+export function typeFromTitle(t?: string): string | null {
     const k = (t || "").toLowerCase();
     if (/kvartira|kvartera|квартир|apartment|xonali|хонали|комнатн/.test(k)) return "kvartira";
     if (/kottej|коттедж|dala hovli|hovli|house|\bдом\b|\buy\b|dacha|дача|taunhaus|таунхаус/.test(k)) return "uy";
@@ -112,7 +112,7 @@ function typeFromTitle(t?: string): string | null {
     if (/yer\s*maydon|yer\s*uchast|uchastka|участок|\byer\b|землю|земел|tomorqa/.test(k)) return "yer";
     return null;
 }
-function roomsFromTitle(t?: string): number | null {
+export function roomsFromTitle(t?: string): number | null {
     const k = t || "";
     const m1 = k.match(/(\d+)\s*\/\s*\d+\s*\/\s*\d+/);      // 2/2/4 (xona/qavat/jami qavat)
     if (m1) { const n = parseInt(m1[1], 10); if (n >= 1 && n <= 9) return n; }
@@ -120,11 +120,11 @@ function roomsFromTitle(t?: string): number | null {
     if (m2) { const n = parseInt(m2[1], 10); if (n >= 1 && n <= 9) return n; }
     return null;
 }
-function areaFromTitle(t?: string): number | null {
+export function areaFromTitle(t?: string): number | null {
     const m = (t || "").match(/(\d{2,4})\s*(m2|м2|m²|kv\.?\s*m|кв\.?\s*м)/i);
     return m ? parseInt(m[1], 10) : null;
 }
-function lastSegment(addr?: string): string {
+export function lastSegment(addr?: string): string {
     if (!addr) return "";
     const parts = addr.split(",").map((s) => s.trim()).filter(Boolean);
     return parts.length ? parts[parts.length - 1] : addr.trim();

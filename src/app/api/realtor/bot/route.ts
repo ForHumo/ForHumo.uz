@@ -5,10 +5,13 @@
 import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildDailyReport, sendDailyReport } from "@/lib/realtor-bot";
+import { prelimCandidates } from "@/lib/realtor-match";
+import { enrichMany } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const SECRET = process.env.REALTOR_BOT_WEBHOOK_SECRET;
 
@@ -62,9 +65,17 @@ async function handle(msg: TgMsg, chatId: number) {
             await sendMessage(chatId, "CSV turini aniqlab bo'lmadi. Sarlavhada 'narx' (sotuv) yoki 'byudjet_min' (xaridor) bo'lishi kerak.");
         } else {
             const label = res.kind === "sale" ? "sotuv e'loni" : "xaridor so'rovi";
-            await sendMessage(chatId, `✅ Import tayyor: <b>${res.count}</b> ta ${label} yangilandi (eski snapshot almashtirildi). Mos juftliklar hisoboti yuborilmoqda...`);
-            // Yangi data kelishi bilan DARHOL mos juftliklar hisobotini barcha qabul
-            // qiluvchilarga yuboramiz (kunlik takror o'rniga — event-driven).
+            await sendMessage(chatId, `✅ Import tayyor: <b>${res.count}</b> ta ${label} yangilandi. Mos juftliklar hisoboti tayyorlanmoqda...`);
+            // Yangi data kelishi bilan mavjud e'lonlardan xaridorga NOMZODlarni detallab
+            // (telefon), keyin hisobotni barcha qabul qiluvchilarga yuboramiz (event-driven).
+            try {
+                const buyers = await prisma.realtorBuyer.findMany({ take: 2000 });
+                const recent = await prisma.realtorListing.findMany({
+                    where: { phone: null, sourceId: { not: null } },
+                    orderBy: { listedAt: "desc" }, take: 1500,
+                });
+                await enrichMany(prelimCandidates(recent, buyers), 40);
+            } catch { /* detal bo'lmasa ham hisobot yuboriladi */ }
             const report = await buildDailyReport();
             await Promise.all(allowedIds().map((id) => sendDailyReport(id, report)));
         }

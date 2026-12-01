@@ -169,6 +169,50 @@ export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { scor
     return { score, reasons };
 }
 
+// Prelim filtr — LIST'dan kelgan PARTIAL e'lon (narx+tuman ishonchli; tur/xona title'dan,
+// ba'zan null) xaridorga nomzod bo'la oladimi? Ishonchli maydon (tuman/narx) bo'yicha kamida
+// 1 "anchor" mos + (anchor + noma'lum-lekin-mos-bo'lishi-mumkin) >= 2 bo'lsa nomzod → detal
+// (telefon) olishga arziydi. Ma'lum maydon qarama-qarshi bo'lsa — darhol rad. Shunda faqat
+// kam sonli e'lon detal oladi (60s limitiga sig'adi), lekin mos e'lon o'tkazib yuborilmaydi.
+export function prelimCandidate(listing: RealtorListing, buyer: RealtorBuyer): boolean {
+    let anchored = 0;   // ishonchli maydon aniq mos
+    let potential = 0;  // noma'lum (detaldan keladigan) — mos bo'lishi mumkin
+
+    // Mulk turi
+    const lt = normType(listing.propertyType);
+    const bt = normType(buyer.propertyType);
+    if (lt && bt) { if (lt !== bt) return false; potential++; }
+    else if (bt && !lt) potential++;
+
+    // Tuman (ishonchli — address_line'dan)
+    const ld = normDistrict(listing.district);
+    const bd = normDistrict(buyer.district);
+    if (ld && bd) { if (!(ld === bd || ld.includes(bd) || bd.includes(ld))) return false; anchored++; }
+    else if (bd && !ld) potential++;
+
+    // Narx (ishonchli — pricing'dan)
+    if (listing.price != null && (buyer.budgetMin != null || buyer.budgetMax != null)) {
+        const lc = normCurrency(listing.currency);
+        const bc = normCurrency(buyer.currency);
+        if (lc && bc && lc !== bc) return false;
+        const min = buyer.budgetMin ?? 0;
+        const max = buyer.budgetMax ?? Infinity;
+        if (listing.price < min * 0.95 || listing.price > max * 1.05) return false;
+        anchored++;
+    } else if ((buyer.budgetMin != null || buyer.budgetMax != null) && listing.price == null) potential++;
+
+    // Xona
+    if (listing.rooms != null && buyer.rooms != null) { if (Math.abs(listing.rooms - buyer.rooms) > 1) return false; potential++; }
+    else if (buyer.rooms != null && listing.rooms == null) potential++;
+
+    return anchored >= 1 && anchored + potential >= 2;
+}
+
+// Berilgan e'lonlar ro'yxatida biror xaridorga nomzod bo'lganlarini qaytaradi.
+export function prelimCandidates(listings: RealtorListing[], buyers: RealtorBuyer[]): RealtorListing[] {
+    return listings.filter((l) => buyers.some((b) => prelimCandidate(l, b)));
+}
+
 // Barcha sotuv × xaridor juftliklaridan mos kelganlarini score bo'yicha qaytaradi.
 export function findMatches(listings: RealtorListing[], buyers: RealtorBuyer[], limit = 100): Match[] {
     const matches: Match[] = [];
