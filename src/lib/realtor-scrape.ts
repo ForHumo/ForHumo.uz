@@ -90,7 +90,12 @@ export async function scrapeNewPartials(opts: { region?: number; maxScanPages?: 
     const region = opts.region ?? 59;                 // Toshkent shahri
     const maxScanPages = opts.maxScanPages ?? (opts.deep ? 90 : 120);
 
-    const existingRows = await prisma.realtorListing.findMany({ where: { sourceId: { not: null } }, select: { sourceId: true } });
+    // Dedup to'plami: deep (seed) da hammasi; oddiy (kunlik) da faqat so'nggi 20 kun — baza
+    // o'sgani sari so'rov tez qoladi (createMany skipDuplicates eski tanishni baribir himoyalaydi).
+    const existWhere: Prisma.RealtorListingWhereInput = opts.deep
+        ? { sourceId: { not: null } }
+        : { sourceId: { not: null }, importedAt: { gt: new Date(Date.now() - 20 * 86400000) } };
+    const existingRows = await prisma.realtorListing.findMany({ where: existWhere, select: { sourceId: true } });
     const existing = new Set<string>(existingRows.map((r) => r.sourceId as string));
 
     const partials: Prisma.RealtorListingCreateInput[] = [];
