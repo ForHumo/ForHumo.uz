@@ -63,7 +63,8 @@ const WELCOME =
     "Har karta ostida tugmalar: 📞 Bog'landim · 👁 Ko'rsatuv · 🤝 Kelishildi · ✅ Yopildi · ❌ Mos emas.\n" +
     "📄 CSV yuklash: sotuv yoki xaridor CSV faylini shu chatga yuboring (eski snapshot almashtiriladi).\n" +
     "💬 Savol: masalan \"qaysi tumanda eng arzon kvartira\" — AI joriy data ustida javob beradi.\n\n" +
-    "🔔 Yangi CSV yuklanishi bilan mos juftliklar hisoboti DARHOL keladi (kunlik takror yo'q).";
+    "🔔 Yangi CSV yuklanishi bilan mos juftliklar hisoboti DARHOL keladi (kunlik takror yo'q).\n" +
+    "📡 Qamrov: sotuv + oylik ijara (🔑), Toshkent shahri + viloyati. Narx tushsa kartada 📉 ko'rinadi.";
 
 async function handle(msg: TgMsg, chatId: number) {
     // CSV hujjat
@@ -152,16 +153,17 @@ async function handle(msg: TgMsg, chatId: number) {
 async function handleRefresh(chatId: number) {
     await sendMessage(chatId, "🔄 Yangi ma'lumot yig'ilyapti… (bir daqiqagacha)");
     try {
-        const newListings = await scrapeNewPartials({});
+        const { listings: newListings, dropped } = await scrapeNewPartials({});
         const newBuyers = await scrapeBuyers({ maxNew: 15 });
-        if (!newListings.length && !newBuyers.length) {
-            await sendMessage(chatId, "✅ Yangilandi — yangi e'lon yoki xaridor yo'q.");
+        if (!newListings.length && !newBuyers.length && !dropped.length) {
+            await sendMessage(chatId, "✅ Yangilandi — yangi e'lon, xaridor yoki narx o'zgarishi yo'q.");
             return;
         }
         const buyers = await prisma.realtorBuyer.findMany({ take: 5000 });
         const enrichedById = new Map<string, RealtorListing>();
-        if (newListings.length) {
-            for (const r of await enrichMany(prelimCandidates(newListings, buyers), 30)) enrichedById.set(r.id, r);
+        const fresh = [...newListings, ...dropped.filter((d) => !newListings.some((n) => n.id === d.id))];
+        if (fresh.length) {
+            for (const r of await enrichMany(prelimCandidates(fresh, buyers), 30)) enrichedById.set(r.id, r);
         }
         if (newBuyers.length) {
             const recent = await prisma.realtorListing.findMany({
@@ -173,11 +175,11 @@ async function handleRefresh(chatId: number) {
         const matches = recs.length ? findMatches(recs, buyers, 200) : [];
         const n = matches.length
             ? await sendMatchCards(chatId, matches, {
-                header: `🆕 <b>Yangilandi</b> — ${newListings.length} yangi e'lon · ${newBuyers.length} yangi xaridor`,
+                header: `🆕 <b>Yangilandi</b> — ${newListings.length} yangi · ${newBuyers.length} xaridor · ${dropped.length} narx tushdi`,
                 max: 12, silentIfEmpty: true,
             })
             : 0;
-        if (!n) await sendMessage(chatId, `✅ Yangilandi — ${newListings.length} yangi e'lon · ${newBuyers.length} yangi xaridor. Yangi mos juftlik yo'q.`);
+        if (!n) await sendMessage(chatId, `✅ Yangilandi — ${newListings.length} yangi e'lon · ${newBuyers.length} yangi xaridor · ${dropped.length} narx tushdi. Yangi mos juftlik yo'q.`);
     } catch (e) {
         console.error("[realtor-bot] /yangilash", e);
         await sendMessage(chatId, "⚠️ Yangilashda xato bo'ldi. Birozdan so'ng qayta urining.");

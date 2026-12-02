@@ -15,6 +15,12 @@ const UA = "ForHumo-RealtorMatch/1.0 (internal matching; authorized)";
 // property_type → bizning matching turi
 const PROP_TYPE: Record<number, string> = { 1: "kvartira", 2: "uy", 4: "tijorat", 5: "yer" };
 
+// Joymee deal_type: E'LON — 3=sotuv, 2=oylik ijara. XARIDOR so'rovi — 102=sotuv, 101=ijara.
+// region — 59=Toshkent shahri, 69=Toshkent viloyati.
+const REGIONS = [59, 69];
+const LISTING_STREAMS: [string, number][] = [["SALE", 3], ["RENT", 2]];
+const BUYER_STREAMS: [string, number][] = [["SALE", 102], ["RENT", 101]];
+
 interface JCreatedBy { first_name?: string | null; last_name?: string | null; full_name?: string | null }
 interface JListItem {
     id: number;
@@ -58,12 +64,13 @@ function numOrNull(v: unknown): number | null {
 }
 
 // LIST item → PARTIAL yozuv (telefon/lat/lng YO'Q — detaldan keladi)
-function listItemToPartial(it: JListItem): Prisma.RealtorListingCreateInput {
+function listItemToPartial(it: JListItem, dealType: string): Prisma.RealtorListingCreateInput {
     const title = it.title || "";
     const cb = it.created_by;
     const sellerName = cb ? ([cb.first_name, cb.last_name].filter(Boolean).join(" ").trim() || cb.full_name || null) : null;
     return {
         sourceId: String(it.id),
+        dealType,
         link: `https://joymee.uz/announcement/${it.id}`,
         propertyType: typeFromTitle(title),
         price: numOrNull(it.pricing?.price),
@@ -84,46 +91,75 @@ function listItemToPartial(it: JListItem): Prisma.RealtorListingCreateInput {
     };
 }
 
-// Eng yangi sotuv e'lonlarini LIST'dan (arzon) partial yig'adi. Oldin ko'rilmaganlarni
-// upsert qiladi (dedup — gap yo'q), yangi partial yozuvlarni qaytaradi.
-export async function scrapeNewPartials(opts: { region?: number; maxScanPages?: number; deep?: boolean } = {}): Promise<RealtorListing[]> {
-    const region = opts.region ?? 59;                 // Toshkent shahri
-    const maxScanPages = opts.maxScanPages ?? (opts.deep ? 90 : 120);
+// Eng yangi e'lonlarni LIST'dan (arzon) partial yig'adi — sotuv+ijara, shahar+viloyat
+// oqimlari bo'yicha. Oldin ko'rilmaganlarni upsert qiladi (dedup). Bundan tashqari, allaqachon
+// bazada bor e'lonning LIST narxi tushgan bo'lsa (>3%) — prevPrice saqlab yangilaydi (narx-tushdi
+// signali). Qaytaradi: { listings: yangi, dropped: narxi tushgan mavjud e'lonlar }.
+export async function scrapeNewPartials(
+    opts: { region?: number; maxScanPages?: number; deep?: boolean; streams?: [string, number][] } = {},
+): Promise<{ listings: RealtorListing[]; dropped: RealtorListing[] }> {
+    const regions = opts.region ? [opts.region] : REGIONS;
+    const streams = opts.streams ?? LISTING_STREAMS;
+    const maxScanPages = opts.maxScanPages ?? (opts.deep ? 40 : 120);
 
-    // Dedup to'plami: deep (seed) da hammasi; oddiy (kunlik) da faqat so'nggi 20 kun — baza
-    // o'sgani sari so'rov tez qoladi (createMany skipDuplicates eski tanishni baribir himoyalaydi).
+    // Dedup + narx to'plami: deep (seed) da hammasi; oddiy (kunlik) da faqat so'nggi 20 kun.
     const existWhere: Prisma.RealtorListingWhereInput = opts.deep
         ? { sourceId: { not: null } }
         : { sourceId: { not: null }, importedAt: { gt: new Date(Date.now() - 20 * 86400000) } };
-    const existingRows = await prisma.realtorListing.findMany({ where: existWhere, select: { sourceId: true } });
-    const existing = new Set<string>(existingRows.map((r) => r.sourceId as string));
+    const existingRows = await prisma.realtorListing.findMany({ where: existWhere, select: { sourceId: true, id: true, price: true } });
+    const existing = new Map(existingRows.map((r) => [r.sourceId as string, { id: r.id, price: r.price }]));
 
     const partials: Prisma.RealtorListingCreateInput[] = [];
+    const drops: { id: string; newPrice: number; oldPrice: number }[] = [];
     const seen = new Set<string>();
-    let knownPages = 0;
-    for (let page = 1; page <= maxScanPages; page++) {
-        let data: JListPage;
-        try { data = await jget<JListPage>(`/announcement/?deal_type=3&region=${region}&ordering=newest&page=${page}`); }
-        catch { break; }
-        const results = data.results || [];
-        if (!results.length) break;
-        let newOnPage = 0;
-        for (const it of results) {
-            const sid = String(it.id);
-            if (existing.has(sid) || seen.has(sid)) continue;
-            seen.add(sid);
-            partials.push(listItemToPartial(it));
-            newOnPage++;
+
+    for (const [dealType, dt] of streams) {
+        for (const region of regions) {
+            let knownPages = 0;
+            for (let page = 1; page <= maxScanPages; page++) {
+                let data: JListPage;
+                try { data = await jget<JListPage>(`/announcement/?deal_type=${dt}&region=${region}&ordering=newest&page=${page}`); }
+                catch { break; }
+                const results = data.results || [];
+                if (!results.length) break;
+                let newOnPage = 0;
+                for (const it of results) {
+                    const sid = String(it.id);
+                    if (seen.has(sid)) continue;
+                    seen.add(sid);
+                    const ex = existing.get(sid);
+                    if (ex) {
+                        // Narx-tushdi tekshiruvi (LIST narxi saqlangandan >3% past)
+                        const np = numOrNull(it.pricing?.price);
+                        if (np != null && ex.price != null && np < ex.price * 0.97) {
+                            drops.push({ id: ex.id, newPrice: np, oldPrice: ex.price });
+                        }
+                        continue;
+                    }
+                    partials.push(listItemToPartial(it, dealType));
+                    newOnPage++;
+                }
+                // deep (seed): tanish sahifalarni o'tkazib chuqur yig'adi; oddiy: tanishda to'xtaydi
+                if (!opts.deep && newOnPage === 0) { if (++knownPages >= 2) break; } else knownPages = 0;
+                await sleep(60);
+            }
         }
-        // deep (seed): tanish sahifalarni o'tkazib chuqur yig'adi; oddiy: tanishda to'xtaydi
-        if (!opts.deep && newOnPage === 0) { if (++knownPages >= 2) break; } else knownPages = 0;
-        await sleep(60);
     }
 
-    if (!partials.length) return [];
-    await prisma.realtorListing.createMany({ data: partials, skipDuplicates: true });
+    // Narxi tushganlarni yangilaymiz (prevPrice + priceChangedAt)
+    for (const d of drops) {
+        await prisma.realtorListing.update({
+            where: { id: d.id },
+            data: { prevPrice: d.oldPrice, price: d.newPrice, priceChangedAt: new Date() },
+        }).catch(() => { /* bitta yangilash xatosi butun jarayonni to'xtatmasin */ });
+    }
+
+    if (partials.length) await prisma.realtorListing.createMany({ data: partials, skipDuplicates: true });
     const sids = partials.map((p) => p.sourceId as string);
-    return prisma.realtorListing.findMany({ where: { sourceId: { in: sids } } });
+    const listings = sids.length ? await prisma.realtorListing.findMany({ where: { sourceId: { in: sids } } }) : [];
+    const dropIds = drops.map((d) => d.id);
+    const dropped = dropIds.length ? await prisma.realtorListing.findMany({ where: { id: { in: dropIds } } }) : [];
+    return { listings, dropped };
 }
 
 // Bitta e'lonni DETAL bilan to'ldiradi (telefon + aniq tur/xona/maydon/qavat/koordinata).
@@ -195,14 +231,26 @@ const TASHKENT_CENTERS: [number, number][] = [
     [41.26, 69.28], [41.34, 69.21], [41.38, 69.33], [41.29, 69.27], [41.32, 69.31],
     [41.25, 69.23], [41.36, 69.26],
 ];
+// Toshkent viloyati — asosiy shaharlar (xaridor map markazlari)
+const VILOYAT_CENTERS: [number, number][] = [
+    [41.47, 69.58], // Chirchiq
+    [41.02, 70.14], // Angren
+    [40.84, 69.60], // Olmaliq
+    [40.22, 69.27], // Bekobod
+    [41.11, 69.05], // Yangiyo'l
+    [41.04, 69.36], // Nurafshon
+    [41.39, 69.52], // Qibray
+    [41.23, 69.13], // Zangiota
+];
 
-async function upsertBuyer(d: JDetail | null): Promise<RealtorBuyer | null> {
+async function upsertBuyer(d: JDetail | null, dealType: string): Promise<RealtorBuyer | null> {
     if (!d?.id) return null;
     const title = d.title || "";
     const seller = d.seller || {};
     const name = [seller.first_name, seller.last_name].filter(Boolean).join(" ").trim() || seller.full_name || null;
     const data: Prisma.RealtorBuyerCreateInput = {
         sourceId: String(d.id),
+        dealType,
         link: `https://joymee.uz/announcement/${d.slug || d.id}`,
         propertyType: d.property_type != null ? (PROP_TYPE[d.property_type] || null) : null,
         budgetMin: numOrNull(d.pricing?.price_from),
@@ -222,27 +270,34 @@ async function upsertBuyer(d: JDetail | null): Promise<RealtorBuyer | null> {
     } catch { return null; }
 }
 
-// Joymee xaridorlarini map grid'dan yig'adi, yangilarini detal bilan upsert qiladi.
+// Joymee xaridorlarini map grid'dan yig'adi (sotuv+ijara oqimlari, shahar+viloyat markazlari),
+// yangilarini detal bilan upsert qiladi. maxNew — har oqim uchun yangi detal chegarasi.
 export async function scrapeBuyers(opts: { maxNew?: number } = {}): Promise<RealtorBuyer[]> {
     const maxNew = opts.maxNew ?? 50;
-    const ids = new Set<number>();
-    for (const [la, lo] of TASHKENT_CENTERS) {
-        try {
-            const m = await jget<JBuyerMarker[]>(`/announcement/map/?deal_type=102&c_type=request&latitude=${la}&longitude=${lo}&radius=20`);
-            if (Array.isArray(m)) for (const x of m) if (x?.id) ids.add(x.id);
-        } catch { /* bitta markaz o'tkazib yuboriladi */ }
-        await sleep(60);
-    }
+    const centers = [...TASHKENT_CENTERS, ...VILOYAT_CENTERS];
     const existingRows = await prisma.realtorBuyer.findMany({ where: { sourceId: { not: null } }, select: { sourceId: true } });
     const existing = new Set<string>(existingRows.map((r) => r.sourceId as string));
-    const newIds = [...ids].filter((id) => !existing.has(String(id))).slice(0, maxNew);
 
     const out: RealtorBuyer[] = [];
-    for (let i = 0; i < newIds.length; i += 5) {
-        const batch = newIds.slice(i, i + 5);
-        const dets = await Promise.all(batch.map((id) => jget<JDetail>(`/announcement/${id}/`).catch(() => null)));
-        for (const d of dets) { const rec = await upsertBuyer(d); if (rec) out.push(rec); }
-        await sleep(60);
+    for (const [dealType, dt] of BUYER_STREAMS) {
+        const ids = new Set<number>();
+        for (const [la, lo] of centers) {
+            try {
+                const m = await jget<JBuyerMarker[]>(`/announcement/map/?deal_type=${dt}&c_type=request&latitude=${la}&longitude=${lo}&radius=20`);
+                if (Array.isArray(m)) for (const x of m) if (x?.id) ids.add(x.id);
+            } catch { /* bitta markaz o'tkazib yuboriladi */ }
+            await sleep(50);
+        }
+        const newIds = [...ids].filter((id) => !existing.has(String(id))).slice(0, maxNew);
+        for (let i = 0; i < newIds.length; i += 5) {
+            const batch = newIds.slice(i, i + 5);
+            const dets = await Promise.all(batch.map((id) => jget<JDetail>(`/announcement/${id}/`).catch(() => null)));
+            for (const d of dets) {
+                const rec = await upsertBuyer(d, dealType);
+                if (rec) { out.push(rec); if (d?.id) existing.add(String(d.id)); }
+            }
+            await sleep(60);
+        }
     }
     return out;
 }

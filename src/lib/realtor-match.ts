@@ -157,6 +157,9 @@ function priceCloseness(price: number, min: number | null, max: number | null): 
 
 // Bitta juftlik mosmi? mos bo'lsa {score, reasons}, aks holda null.
 export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { score: number; reasons: string[]; rank: number } | null {
+    // 0) Deal turi — sotuv/ijara HECH QACHON aralashmasin (qattiq darvoza, mezon sifatida sanalmaydi)
+    if ((listing.dealType || "SALE") !== (buyer.dealType || "SALE")) return null;
+
     const reasons: string[] = [];
     let closeness = 0;
 
@@ -217,6 +220,7 @@ export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { scor
 // (telefon) olishga arziydi. Ma'lum maydon qarama-qarshi bo'lsa — darhol rad. Shunda faqat
 // kam sonli e'lon detal oladi (60s limitiga sig'adi), lekin mos e'lon o'tkazib yuborilmaydi.
 export function prelimCandidate(listing: RealtorListing, buyer: RealtorBuyer): boolean {
+    if ((listing.dealType || "SALE") !== (buyer.dealType || "SALE")) return false;  // sotuv/ijara darvozasi
     let anchored = 0;   // ishonchli maydon aniq mos
     let potential = 0;  // noma'lum (detaldan keladigan) — mos bo'lishi mumkin
 

@@ -32,34 +32,56 @@ export async function GET(req: Request) {
         return NextResponse.json({ ok: true, reset, deletedListings: dl, deletedBuyers: dbuyers });
     }
 
-    // Holat: baza sotuvchi/xaridor soni (monitoring)
+    // Holat: baza sotuvchi/xaridor soni (monitoring) — sotuv/ijara ajratilgan
     if (url.searchParams.get("debug") === "count") {
-        const [listings, buyers, buyersJoymee, listingsWithPhone] = await Promise.all([
+        const [listings, buyers, buyersJoymee, listingsWithPhone, rentListings, rentBuyers] = await Promise.all([
             prisma.realtorListing.count(),
             prisma.realtorBuyer.count(),
             prisma.realtorBuyer.count({ where: { sourceId: { not: null } } }),
             prisma.realtorListing.count({ where: { phone: { not: null } } }),
+            prisma.realtorListing.count({ where: { dealType: "RENT" } }),
+            prisma.realtorBuyer.count({ where: { dealType: "RENT" } }),
         ]);
-        return NextResponse.json({ listings, buyers, buyersJoymee, listingsWithPhone });
+        return NextResponse.json({ listings, buyers, buyersJoymee, listingsWithPhone, rentListings, rentBuyers });
     }
 
     const seed = url.searchParams.get("seed") === "1";
     const quiet = seed || url.searchParams.get("quiet") === "1";
 
-    const newListings = await scrapeNewPartials({ deep: seed });
-    const newBuyers = await scrapeBuyers({ maxNew: seed ? 50 : 40 });
-    const prunedL = await pruneOldListings(45);
-    const prunedB = await pruneOldBuyers(60);
+    // Maqsadli seed: ?stream=sale-59 | rent-69 | ... (bitta e'lon oqimi, chuqur, 60s ga sig'adi)
+    // yoki ?stream=buyers (faqat xaridorlar). Parametrsiz — hammasi (kunlik early-stop/seed bounded).
+    const streamParam = url.searchParams.get("stream");
+    const onlyBuyers = streamParam === "buyers";
+    const onlyStream = !!streamParam && !onlyBuyers;
+
+    let newListings: RealtorListing[] = [];
+    let dropped: RealtorListing[] = [];
+    if (!onlyBuyers) {
+        if (onlyStream) {
+            const [dl, rg] = (streamParam ?? "").split("-");
+            const dealType = dl.toUpperCase() === "RENT" ? "RENT" : "SALE";
+            const dt = dealType === "RENT" ? 2 : 3;
+            ({ listings: newListings, dropped } = await scrapeNewPartials({
+                deep: true, maxScanPages: 90, region: rg ? Number(rg) : undefined, streams: [[dealType, dt]],
+            }));
+        } else {
+            ({ listings: newListings, dropped } = await scrapeNewPartials({ deep: seed }));
+        }
+    }
+    const newBuyers = onlyStream ? [] : await scrapeBuyers({ maxNew: seed ? 50 : 40 });
+    const prunedL = onlyStream ? 0 : await pruneOldListings(45);
+    const prunedB = onlyStream ? 0 : await pruneOldBuyers(60);
 
     // Seed/quiet — faqat yig'ish (detal/hisobot yo'q). Aks holda nomzodni detallab, mos chiqsa yuboramiz.
     let enriched = 0, matched = 0, sent = 0;
-    if (!quiet && (newListings.length || newBuyers.length)) {
+    if (!quiet && (newListings.length || newBuyers.length || dropped.length)) {
         const buyers = await prisma.realtorBuyer.findMany({ take: 5000 });
         const enrichedById = new Map<string, RealtorListing>();
 
-        // Yangi e'lonlar × barcha xaridorlar (Joymee + CSV)
-        if (newListings.length) {
-            for (const r of await enrichMany(prelimCandidates(newListings, buyers), 40)) enrichedById.set(r.id, r);
+        // Yangi + narxi tushgan e'lonlar × barcha xaridorlar (Joymee + CSV)
+        const fresh = [...newListings, ...dropped.filter((d) => !newListings.some((n) => n.id === d.id))];
+        if (fresh.length) {
+            for (const r of await enrichMany(prelimCandidates(fresh, buyers), 40)) enrichedById.set(r.id, r);
         }
         // Mavjud e'lonlar × YANGI xaridorlar
         if (newBuyers.length) {
@@ -86,5 +108,5 @@ export async function GET(req: Request) {
         }
     }
 
-    return NextResponse.json({ ok: true, addedListings: newListings.length, addedBuyers: newBuyers.length, enriched, prunedL, prunedB, matched, sent });
+    return NextResponse.json({ ok: true, addedListings: newListings.length, addedBuyers: newBuyers.length, droppedPrices: dropped.length, enriched, prunedL, prunedB, matched, sent });
 }

@@ -301,14 +301,14 @@ export async function buildSellersDump(limit = 30): Promise<string> {
     const rows = await prisma.realtorListing.findMany({ orderBy: { listedAt: "desc" }, take: limit });
     const head = `🏠 <b>Sotuvchilar (e'lonlar): ${total} ta</b> — so'nggi ${rows.length}:\n`;
     const body = rows.map((l, i) => {
-        const bits = [`💰 ${money(l.price, l.currency)}`];
+        const bits = [priceBit(l)];
         if (l.rooms != null) bits.push(`${l.rooms} xona`);
         if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
         if (l.floor) bits.push(`${esc(l.floor)} qavat`);
         if (l.sellerName) bits.push(`👤 ${esc(l.sellerName)}`);
         bits.push(l.phone ? `📞 ${esc(l.phone)}` : "📞 —");
         if (l.link) bits.push(`🔗 <a href="${esc(l.link)}">link</a>`);
-        return `${typeIcon(l.propertyType)} ${i + 1}. ${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}\n${bits.join(" · ")}`;
+        return `${typeIcon(l.propertyType)} ${i + 1}. ${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}${dealTag(l.dealType)}\n${bits.join(" · ")}`;
     }).join("\n");
     return head + body;
 }
@@ -447,9 +447,22 @@ const STATUS_LABEL: Record<string, string> = {
 };
 const DONE_STATUSES = new Set(["CLOSED", "DEAD"]);
 
+// Deal yorlig'i (ijara) + narx (ijara "/oy", narx tushgan bo'lsa 📉 eski narx chizilgan)
+function dealTag(dealType?: string | null): string { return dealType === "RENT" ? " · 🔑 ijara" : ""; }
+function priceBit(l: RealtorListing): string {
+    const per = l.dealType === "RENT" ? "/oy" : "";
+    const drop = (l.prevPrice != null && l.price != null && l.prevPrice > l.price)
+        ? ` 📉 <s>${money(l.prevPrice, l.currency)}</s>` : "";
+    return `💰 ${money(l.price, l.currency)}${per}${drop}`;
+}
+function budgetBit(b: RealtorBuyer): string {
+    const per = b.dealType === "RENT" ? "/oy" : "";
+    return `byudjet ${money(b.budgetMin, b.currency)}–${money(b.budgetMax, b.currency)}${per}`;
+}
+
 // Bitta mos juftlik kartasi (e'lon + xaridor + holat). Telefon <code> — bosib nusxa olinadi.
 function matchCardText(l: RealtorListing, b: RealtorBuyer, reasons: string[], score: number, status: string): string {
-    const lbits = [`💰 ${money(l.price, l.currency)}`];
+    const lbits = [priceBit(l)];
     if (l.rooms != null) lbits.push(`${l.rooms} xona`);
     if (l.areaM2 != null) lbits.push(`${l.areaM2} m²`);
     if (l.floor) lbits.push(`${esc(l.floor)} qavat`);
@@ -457,12 +470,11 @@ function matchCardText(l: RealtorListing, b: RealtorBuyer, reasons: string[], sc
     if (l.sellerName) seller.push(`👤 ${esc(l.sellerName)}`);
     if (l.phone) seller.push(`📞 <code>${esc(l.phone)}</code>`);
     if (l.link) seller.push(`🔗 <a href="${esc(l.link)}">e'lon</a>`);
-    const budget = `${money(b.budgetMin, b.currency)}–${money(b.budgetMax, b.currency)}`;
-    const bbits = [b.name ? esc(b.name) : "xaridor", `byudjet ${budget}`];
+    const bbits = [b.name ? esc(b.name) : "xaridor", budgetBit(b)];
     if (b.rooms != null) bbits.push(`${b.rooms} xona`);
     if (b.phone) bbits.push(`📞 <code>${esc(b.phone)}</code>`);
     return [
-        `${typeIcon(l.propertyType)} <b>${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}</b>`,
+        `${typeIcon(l.propertyType)} <b>${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}</b>${dealTag(l.dealType)}`,
         lbits.join(" · "),
         seller.length ? `Sotuvchi: ${seller.join(" · ")}` : "",
         `${strengthDot(score)} Xaridor: ${bbits.join(" · ")}`,
@@ -588,7 +600,7 @@ export async function buildPipeline(): Promise<string> {
     const rows = leads.map((L, i) => {
         const l = lmap.get(L.listingId);
         const b = bmap.get(L.buyerId);
-        const li = l ? `${l.propertyType || "mulk"} · ${l.district || ""} · ${money(l.price, l.currency)}` : "e'lon o'chirilgan";
+        const li = l ? `${l.propertyType || "mulk"} · ${l.district || ""}${l.dealType === "RENT" ? " 🔑" : ""} · ${money(l.price, l.currency)}${l.dealType === "RENT" ? "/oy" : ""}` : "e'lon o'chirilgan";
         const bphone = b?.phone ? ` 📞 <code>${esc(b.phone)}</code>` : "";
         const bi = b ? (b.name || "xaridor") : "xaridor";
         return `${i + 1}. ${STATUS_LABEL[L.status]} — ${esc(li)} ↔ ${esc(bi)}${bphone}`;
