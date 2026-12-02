@@ -59,6 +59,69 @@ export async function downloadFile(fileId: string): Promise<string | null> {
     } catch { return null; }
 }
 
+// ── Qo'llanma (/manual) — rieltor kerak bo'lganda o'qib o'rganadi. sendMessage 4000 belgida o'zi bo'laklaydi. ──
+export const MANUAL =
+    "📖 <b>Rieltor bot — qo'llanma</b>\n\n" +
+    "Bu bot Joymee.uz'dagi e'lonlarni sizning xaridorlaringizga avtomatik moslashtiradi. Har kuni soat <b>09:00</b>da yangi mos juftliklar o'zi keladi — alohida so'rash shart emas. Quyida hammasi sodda tushuntirilgan.\n\n" +
+    "━━━━━━━━━━━━━━━\n" +
+    "<b>1. BUYRUQLAR</b>\n\n" +
+    "/report — hozirgi barcha mos juftliklar (tugmali kartalar)\n" +
+    "/bitimlar — ustida ishlayotgan faol bitimlaringiz\n" +
+    "/yangilash — Joymee'dan hoziroq yangi e'lon tortib olish (09:00ni kutmasdan)\n" +
+    "/sellers — bazadagi sotuvchilar (e'lonlar) ro'yxati\n" +
+    "/buyers — bazadagi xaridorlar ro'yxati\n" +
+    "/stats — nechta e'lon va xaridor borligi\n" +
+    "/manual — shu qo'llanma\n\n" +
+    "━━━━━━━━━━━━━━━\n" +
+    "<b>2. MOS JUFTLIK KARTASINI O'QISH</b>\n\n" +
+    "Har bir karta bitta e'lon + unga mos xaridorni ko'rsatadi. Masalan:\n\n" +
+    "🏢 <b>kvartira · Chilonzor</b> · 🔑 ijara\n" +
+    "💰 5 000 000 so'm/oy 📉 <s>6 000 000 so'm</s> · 3 xona · 72 m² · 5 qavat\n" +
+    "Sotuvchi: 👤 Ali · 📞 +998901234567 · 🔗 e'lon\n" +
+    "🟢 Xaridor: Vali · byudjet 4 000 000–6 000 000 so'm/oy · 📞 +998907654321\n" +
+    "Mos: tuman, narx, xona\n" +
+    "Holat: 🆕 Yangi\n\n" +
+    "<b>Belgilar ma'nosi:</b>\n" +
+    "🏢 kvartira · 🏠 uy/hovli · 🏬 tijorat/ofis · 🏞 yer\n" +
+    "🔑 ijara — bu belgi bo'lmasa e'lon <b>sotuv</b>\n" +
+    "/oy — ijara narxi oyiga\n" +
+    "📉 <s>eski narx</s> — narx tushgan (chizilgani eski narx)\n" +
+    "💰 — narx\n" +
+    "👤 sotuvchi ismi · 📞 telefon · 🔗 Joymee'dagi e'lon\n" +
+    "📞 telefonga <b>bossangiz — nusxalanadi</b> (qo'lda yozib o'tirmang)\n" +
+    "🟢 juda mos (hamma mezon) · 🟡 yaxshi mos · 🔵 qisman mos\n" +
+    "Mos: … — nega mos kelgani (tuman/narx/xona/maydon/tur)\n" +
+    "Holat: … — bitim qaysi bosqichda\n\n" +
+    "━━━━━━━━━━━━━━━\n" +
+    "<b>3. KARTA TUGMALARI (bitimni yuritish)</b>\n\n" +
+    "Har kartada 5 tugma. Mijoz bilan ishni yuritganingiz sari bosib boring:\n\n" +
+    "📞 <b>Bog'landim</b> — xaridorga qo'ng'iroq qildingiz\n" +
+    "👁 <b>Ko'rsatuv</b> — obyektni ko'rsatishga chiqdingiz\n" +
+    "🤝 <b>Kelishildi</b> — tomonlar kelishib oldi\n" +
+    "✅ <b>Yopildi</b> — bitim muvaffaqiyatli tugadi\n" +
+    "❌ <b>Mos emas</b> — bu juftlik to'g'ri kelmadi\n\n" +
+    "Tugmani bossangiz holat darhol saqlanadi va kartada yangilanadi.\n" +
+    "⚠️ <b>Yopildi</b> yoki <b>Mos emas</b> qilsangiz — bu juftlik keyingi hisobotlarda boshqa ko'rinmaydi (ish tugagan, ro'yxatni bandqilmaydi).\n\n" +
+    "━━━━━━━━━━━━━━━\n" +
+    "<b>4. FAOL BITIMLAR (/bitimlar)</b>\n\n" +
+    "/bitimlar faqat ustida ishlayotgan juftliklarni ko'rsatadi: <b>Bog'lanilgan</b>, <b>Ko'rsatuv</b> va <b>Kelishilgan</b> bosqichidagilar. Yopilgan yoki mos emas qilinganlari bu yerda yo'q. Shunday qilib qaysi mijoz qaysi bosqichda ekanini bir qarashda ko'rasiz.\n\n" +
+    "━━━━━━━━━━━━━━━\n" +
+    "<b>5. O'Z XARIDORLARINGIZNI QO'SHISH (CSV)</b>\n\n" +
+    "Joymee xaridorlaridan tashqari o'z mijozlaringizni ham qo'shsangiz bo'ladi. Ro'yxatni CSV fayl qilib shu chatga tashlang — bot avtomatik o'qiydi va darhol mos juftliklar hisobotini qaytaradi. Eski CSV xaridorlaringiz yangisi bilan almashadi (Joymee xaridorlariga tegmaydi).\n\n" +
+    "CSV sarlavha (birinchi) qatorida shu ustunlar bo'lsin:\n" +
+    "<code>ismi, telefon, byudjet_min, byudjet_max, valyuta, tuman, xonalar, mulk_turi, maydon_min, maydon_max, izoh</code>\n\n" +
+    "━━━━━━━━━━━━━━━\n" +
+    "<b>6. BOT NIMANI KUZATADI</b>\n\n" +
+    "• Sotuv e'lonlari\n" +
+    "• Oylik ijara e'lonlari (🔑)\n" +
+    "• Toshkent shahri + Toshkent viloyati\n" +
+    "• Narxi tushgan e'lonlar (📉)\n\n" +
+    "━━━━━━━━━━━━━━━\n" +
+    "<b>MASLAHAT</b>\n" +
+    "• Yangi mos juftliklar har kuni 09:00da o'zi keladi.\n" +
+    "• Tezroq ko'rmoqchi bo'lsangiz /yangilash bosing.\n" +
+    "• Biror mezon juda qattiq yoki yumshoq tuyulsa — ayting, sozlab beramiz.";
+
 // ── CSV parser (tirnoqli maydon, ichki vergul/qator) ──
 export function parseCsv(text: string): string[][] {
     const rows: string[][] = [];

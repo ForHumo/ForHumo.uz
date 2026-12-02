@@ -5,7 +5,7 @@
 import { NextResponse, after } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleLeadCallback } from "@/lib/realtor-bot";
+import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleLeadCallback, MANUAL } from "@/lib/realtor-bot";
 import { prelimCandidates, findMatches } from "@/lib/realtor-match";
 import { enrichMany, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
@@ -59,7 +59,8 @@ const WELCOME =
     "/yangilash — hozir yangi ma'lumot yig'ish (qo'lda)\n" +
     "/sellers — sotuvchilar (e'lonlar) ro'yxati\n" +
     "/buyers — xaridorlar (mijozlar) ro'yxati\n" +
-    "/stats — sotuv/xaridor soni\n\n" +
+    "/stats — sotuv/xaridor soni\n" +
+    "/manual — to'liq qo'llanma (kerak bo'lganda o'qing)\n\n" +
     "Har karta ostida tugmalar: 📞 Bog'landim · 👁 Ko'rsatuv · 🤝 Kelishildi · ✅ Yopildi · ❌ Mos emas.\n" +
     "📄 CSV yuklash: sotuv yoki xaridor CSV faylini shu chatga yuboring (eski snapshot almashtiriladi).\n" +
     "💬 Savol: masalan \"qaysi tumanda eng arzon kvartira\" — AI joriy data ustida javob beradi.\n\n" +
@@ -111,6 +112,7 @@ async function handle(msg: TgMsg, chatId: number) {
     const text = (msg.text || "").trim();
 
     if (text === "/start" || text === "/help") { await sendMessage(chatId, WELCOME); return; }
+    if (text === "/manual" || text === "/qollanma") { await sendMessage(chatId, MANUAL); return; }
     if (text === "/report") {
         // Mos e'lonlar telefon bilan chiqsin — nomzodlarni (telefon yo'q) detallaymiz (cap 40)
         try {
