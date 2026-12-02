@@ -5030,6 +5030,8 @@ model RealtorBuyer {
   budgetMax    Float?
   currency     String?
   rooms        Int?
+  areaMin      Float?                             // istalgan maydon (m2) — pastki chegara
+  areaMax      Float?                             // istalgan maydon (m2) — yuqori chegara
   district     String?
   addressText  String?
   phone        String?
@@ -5039,5 +5041,21 @@ model RealtorBuyer {
   importedAt   DateTime  @default(now())
 
   @@index([propertyType, district])
+}
+
+// Bitim quvuri — rieltor (e'lon ↔ xaridor) juftligini qanday bosqichda ekanini belgilaydi.
+// Matching dinamik qayta hisoblanadi; holat shu alohida jadvalda saqlanadi, (listingId,buyerId)
+// bo'yicha. Int id — Telegram callback_data 64-bayt chegarasiga qisqa sig'adi.
+model RealtorLead {
+  id         Int      @id @default(autoincrement())
+  listingId  String                                // RealtorListing.id (FK'siz — e'lon prune bo'lishi mumkin)
+  buyerId    String                                // RealtorBuyer.id
+  status     String   @default("NEW")              // NEW | CONTACTED | VIEWING | DEAL | CLOSED | DEAD
+  note       String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([listingId, buyerId])
+  @@index([status])
 }
 

@@ -3,7 +3,7 @@
 // Public UI yo'q; faqat REALTOR_BOT_ALLOWED_IDS dagi 2-3 kishi.
 
 import { prisma } from "@/lib/prisma";
-import { findMatches } from "@/lib/realtor-match";
+import { findMatches, scoreMatch, type Match } from "@/lib/realtor-match";
 import { Prisma, type RealtorListing, type RealtorBuyer } from "@prisma/client";
 
 const TOKEN = process.env.REALTOR_BOT_TOKEN;
@@ -210,6 +210,8 @@ export async function importCsv(text: string): Promise<ImportResult> {
             budgetMax: num(get(r, "byudjet_max") || get(r, "budget_max")),
             currency: get(r, "valyuta") || null,
             rooms: intOrNull(get(r, "xonalar")),
+            areaMin: num(get(r, "maydon_min")),
+            areaMax: num(get(r, "maydon_max")),
             district: get(r, "tuman") || null,
             addressText: get(r, "manzil_matn") || null,
             phone: get(r, "telefon") || null,
@@ -434,6 +436,164 @@ export async function sendDailyReport(chatId: number | string, report: DailyRepo
     for (const p of report.photos) {
         await tg("sendPhoto", { chat_id: chatId, photo: p.url, caption: p.caption });
     }
+}
+
+// ── Bitim quvuri (RealtorLead) — holat + inline tugmalar ──
+// Holat kodlari (callback_data qisqa bo'lishi uchun: "ld:<id>:<kod>")
+const CODE_STATUS: Record<string, string> = { c: "CONTACTED", v: "VIEWING", k: "DEAL", z: "CLOSED", x: "DEAD" };
+const STATUS_LABEL: Record<string, string> = {
+    NEW: "🆕 Yangi", CONTACTED: "📞 Bog'lanildi", VIEWING: "👁 Ko'rsatuv",
+    DEAL: "🤝 Kelishildi", CLOSED: "✅ Yopildi", DEAD: "❌ Mos emas",
+};
+const DONE_STATUSES = new Set(["CLOSED", "DEAD"]);
+
+// Bitta mos juftlik kartasi (e'lon + xaridor + holat). Telefon <code> — bosib nusxa olinadi.
+function matchCardText(l: RealtorListing, b: RealtorBuyer, reasons: string[], score: number, status: string): string {
+    const lbits = [`💰 ${money(l.price, l.currency)}`];
+    if (l.rooms != null) lbits.push(`${l.rooms} xona`);
+    if (l.areaM2 != null) lbits.push(`${l.areaM2} m²`);
+    if (l.floor) lbits.push(`${esc(l.floor)} qavat`);
+    const seller: string[] = [];
+    if (l.sellerName) seller.push(`👤 ${esc(l.sellerName)}`);
+    if (l.phone) seller.push(`📞 <code>${esc(l.phone)}</code>`);
+    if (l.link) seller.push(`🔗 <a href="${esc(l.link)}">e'lon</a>`);
+    const budget = `${money(b.budgetMin, b.currency)}–${money(b.budgetMax, b.currency)}`;
+    const bbits = [b.name ? esc(b.name) : "xaridor", `byudjet ${budget}`];
+    if (b.rooms != null) bbits.push(`${b.rooms} xona`);
+    if (b.phone) bbits.push(`📞 <code>${esc(b.phone)}</code>`);
+    return [
+        `${typeIcon(l.propertyType)} <b>${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}</b>`,
+        lbits.join(" · "),
+        seller.length ? `Sotuvchi: ${seller.join(" · ")}` : "",
+        `${strengthDot(score)} Xaridor: ${bbits.join(" · ")}`,
+        reasons.length ? `Mos: ${reasons.join(", ")}` : "",
+        `Holat: <b>${STATUS_LABEL[status] || status}</b>`,
+    ].filter(Boolean).join("\n");
+}
+
+// Karta tugmalari (bajarilmagan juftlik uchun). Yopilgan/o'lik bo'lsa tugmasiz.
+function matchCardKeyboard(leadId: number): { inline_keyboard: { text: string; callback_data: string }[][] } {
+    return {
+        inline_keyboard: [
+            [{ text: "📞 Bog'landim", callback_data: `ld:${leadId}:c` }, { text: "👁 Ko'rsatuv", callback_data: `ld:${leadId}:v` }],
+            [{ text: "🤝 Kelishildi", callback_data: `ld:${leadId}:k` }, { text: "✅ Yopildi", callback_data: `ld:${leadId}:z` }],
+            [{ text: "❌ Mos emas", callback_data: `ld:${leadId}:x` }],
+        ],
+    };
+}
+
+// Mos juftliklarни KARTA sifatida yuboradi (har biri holat belgisi + tugmalar bilan).
+// CLOSED/DEAD belgilanganlar tashlanadi. silentIfEmpty=true (cron) — faol mos yo'q bo'lsa jim.
+export async function sendMatchCards(
+    chatId: number | string,
+    matches: Match[],
+    opts: { header: string; max?: number; silentIfEmpty?: boolean },
+): Promise<number> {
+    const max = opts.max ?? 12;
+    const consider = matches.slice(0, 80);
+    if (!consider.length) {
+        if (!opts.silentIfEmpty) await sendMessage(chatId, `${opts.header}\nMos juftlik topilmadi.`);
+        return 0;
+    }
+    const leads = await prisma.realtorLead.findMany({
+        where: { OR: consider.map((m) => ({ listingId: m.listing.id, buyerId: m.buyer.id })) },
+        select: { id: true, listingId: true, buyerId: true, status: true },
+    });
+    const lmap = new Map(leads.map((L) => [`${L.listingId}|${L.buyerId}`, L]));
+    const active = consider.filter((m) => {
+        const L = lmap.get(`${m.listing.id}|${m.buyer.id}`);
+        return !L || !DONE_STATUSES.has(L.status);
+    });
+    if (!active.length) {
+        if (!opts.silentIfEmpty) await sendMessage(chatId, `${opts.header}\nFaol mos juftlik yo'q (hammasi yopilgan/rad etilgan).`);
+        return 0;
+    }
+    const shown = active.slice(0, max);
+    await sendMessage(chatId, `${opts.header}\nFaol mos: <b>${active.length}</b> — eng yaxshisi ${shown.length} ta:`);
+    for (const m of shown) {
+        const key = `${m.listing.id}|${m.buyer.id}`;
+        let L = lmap.get(key);
+        if (!L) {
+            const created = await prisma.realtorLead.upsert({
+                where: { listingId_buyerId: { listingId: m.listing.id, buyerId: m.buyer.id } },
+                create: { listingId: m.listing.id, buyerId: m.buyer.id },
+                update: {},
+                select: { id: true, status: true },
+            });
+            L = { id: created.id, listingId: m.listing.id, buyerId: m.buyer.id, status: created.status };
+        }
+        await tg("sendMessage", {
+            chat_id: chatId,
+            text: matchCardText(m.listing, m.buyer, m.reasons, m.score, L.status),
+            parse_mode: "HTML",
+            disable_web_page_preview: true,
+            reply_markup: matchCardKeyboard(L.id),
+        });
+    }
+    return shown.length;
+}
+
+interface TgCallbackQuery { id: string; from?: { id: number }; data?: string; message?: { message_id: number; chat: { id: number } } }
+
+// Inline tugma bosilganda — leadни yangilaydi, toast ko'rsatadi, kartani qayta chizadi.
+export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
+    const mm = (cq.data || "").match(/^ld:(\d+):([cvkzx])$/);
+    if (!mm) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
+    const leadId = parseInt(mm[1], 10);
+    const status = CODE_STATUS[mm[2]];
+    let lead: { listingId: string; buyerId: string } | null = null;
+    try {
+        lead = await prisma.realtorLead.update({ where: { id: leadId }, data: { status }, select: { listingId: true, buyerId: true } });
+    } catch { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Topilmadi" }); return; }
+    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: `Belgilandi: ${STATUS_LABEL[status]}` });
+
+    const msg = cq.message;
+    if (!msg) return;
+    const [l, b] = await Promise.all([
+        prisma.realtorListing.findUnique({ where: { id: lead.listingId } }),
+        prisma.realtorBuyer.findUnique({ where: { id: lead.buyerId } }),
+    ]);
+    if (!l || !b) {
+        await tg("editMessageText", {
+            chat_id: msg.chat.id, message_id: msg.message_id,
+            text: `Holat: <b>${STATUS_LABEL[status] || status}</b> (e'lon/xaridor o'chirilgan)`, parse_mode: "HTML",
+            reply_markup: { inline_keyboard: [] },
+        });
+        return;
+    }
+    const r = scoreMatch(l, b);
+    await tg("editMessageText", {
+        chat_id: msg.chat.id, message_id: msg.message_id,
+        text: matchCardText(l, b, r?.reasons ?? [], r?.score ?? 0, status),
+        parse_mode: "HTML", disable_web_page_preview: true,
+        reply_markup: DONE_STATUSES.has(status) ? { inline_keyboard: [] } : matchCardKeyboard(leadId),
+    });
+}
+
+// /bitimlar — faol (jarayondagi) bitimlar: bog'lanilgan/ko'rsatuv/kelishilgan.
+export async function buildPipeline(): Promise<string> {
+    const leads = await prisma.realtorLead.findMany({
+        where: { status: { in: ["CONTACTED", "VIEWING", "DEAL"] } },
+        orderBy: { updatedAt: "desc" }, take: 50,
+    });
+    if (!leads.length) return "📋 Faol bitim yo'q. /report dan mos juftlik tanlab, tugma bilan belgilang.";
+    const lids = [...new Set(leads.map((l) => l.listingId))];
+    const bids = [...new Set(leads.map((l) => l.buyerId))];
+    const [ls, bs] = await Promise.all([
+        prisma.realtorListing.findMany({ where: { id: { in: lids } } }),
+        prisma.realtorBuyer.findMany({ where: { id: { in: bids } } }),
+    ]);
+    const lmap = new Map(ls.map((x) => [x.id, x]));
+    const bmap = new Map(bs.map((x) => [x.id, x]));
+    const rows = leads.map((L, i) => {
+        const l = lmap.get(L.listingId);
+        const b = bmap.get(L.buyerId);
+        const li = l ? `${l.propertyType || "mulk"} · ${l.district || ""} · ${money(l.price, l.currency)}` : "e'lon o'chirilgan";
+        const bphone = b?.phone ? ` 📞 <code>${esc(b.phone)}</code>` : "";
+        const bi = b ? (b.name || "xaridor") : "xaridor";
+        return `${i + 1}. ${STATUS_LABEL[L.status]} — ${esc(li)} ↔ ${esc(bi)}${bphone}`;
+    }).join("\n");
+    return `📋 <b>Faol bitimlar: ${leads.length}</b>\n${rows}`;
 }
 
 export { findMatches };

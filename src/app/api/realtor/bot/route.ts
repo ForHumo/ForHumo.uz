@@ -5,8 +5,8 @@
 import { NextResponse, after } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildDailyReport, sendDailyReport, buildSellersDump, buildBuyersDump, buildNewMatchReport } from "@/lib/realtor-bot";
-import { prelimCandidates } from "@/lib/realtor-match";
+import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleLeadCallback } from "@/lib/realtor-bot";
+import { prelimCandidates, findMatches } from "@/lib/realtor-match";
 import { enrichMany, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
 
@@ -18,7 +18,8 @@ const SECRET = process.env.REALTOR_BOT_WEBHOOK_SECRET;
 
 interface TgDoc { file_id: string; file_name?: string; mime_type?: string }
 interface TgMsg { message_id: number; text?: string; document?: TgDoc; chat: { id: number }; from?: { id: number } }
-interface TgUpdate { message?: TgMsg }
+interface TgCallback { id: string; from?: { id: number }; data?: string; message?: { message_id: number; chat: { id: number } } }
+interface TgUpdate { message?: TgMsg; callback_query?: TgCallback }
 
 export async function POST(req: Request) {
     if (!SECRET) return NextResponse.json({ error: "not_configured" }, { status: 503 });
@@ -26,6 +27,14 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "forbidden" }, { status: 401 });
     }
     const update = await req.json().catch(() => null) as TgUpdate | null;
+
+    // Inline tugma bosilishi (lead holati)
+    const cq = update?.callback_query;
+    if (cq?.from) {
+        if (isAllowed(cq.from.id)) after(() => handleLeadCallback(cq).catch((e) => console.error("[realtor-bot] cb", e)));
+        return NextResponse.json({ ok: true });
+    }
+
     const msg = update?.message;
     if (!msg?.from) return NextResponse.json({ ok: true });
 
@@ -45,11 +54,13 @@ export async function POST(req: Request) {
 const WELCOME =
     "🏘 <b>Rieltor bot</b>\n\n" +
     "📋 Buyruqlar:\n" +
-    "/report — hozirgi mos juftliklar hisoboti\n" +
+    "/report — mos juftliklar (tugmali kartalar bilan)\n" +
+    "/bitimlar — faol bitimlar (bog'lanilgan/ko'rsatuv/kelishilgan)\n" +
     "/yangilash — hozir yangi ma'lumot yig'ish (qo'lda)\n" +
     "/sellers — sotuvchilar (e'lonlar) ro'yxati\n" +
     "/buyers — xaridorlar (mijozlar) ro'yxati\n" +
     "/stats — sotuv/xaridor soni\n\n" +
+    "Har karta ostida tugmalar: 📞 Bog'landim · 👁 Ko'rsatuv · 🤝 Kelishildi · ✅ Yopildi · ❌ Mos emas.\n" +
     "📄 CSV yuklash: sotuv yoki xaridor CSV faylini shu chatga yuboring (eski snapshot almashtiriladi).\n" +
     "💬 Savol: masalan \"qaysi tumanda eng arzon kvartira\" — AI joriy data ustida javob beradi.\n\n" +
     "🔔 Yangi CSV yuklanishi bilan mos juftliklar hisoboti DARHOL keladi (kunlik takror yo'q).";
@@ -73,15 +84,25 @@ async function handle(msg: TgMsg, chatId: number) {
             // Yangi data kelishi bilan mavjud e'lonlardan xaridorga NOMZODlarni detallab
             // (telefon), keyin hisobotni barcha qabul qiluvchilarga yuboramiz (event-driven).
             try {
-                const buyers = await prisma.realtorBuyer.findMany({ take: 2000 });
+                const bs = await prisma.realtorBuyer.findMany({ take: 2000 });
                 const recent = await prisma.realtorListing.findMany({
                     where: { phone: null, sourceId: { not: null } },
                     orderBy: { listedAt: "desc" }, take: 1500,
                 });
-                await enrichMany(prelimCandidates(recent, buyers), 40);
+                await enrichMany(prelimCandidates(recent, bs), 40);
             } catch { /* detal bo'lmasa ham hisobot yuboriladi */ }
-            const report = await buildDailyReport();
-            await Promise.all(allowedIds().map((id) => sendDailyReport(id, report)));
+            const [listings, buyers] = await Promise.all([
+                prisma.realtorListing.findMany({ take: 2000 }),
+                prisma.realtorBuyer.findMany({ take: 2000 }),
+            ]);
+            const matches = findMatches(listings, buyers, 200);
+            const today = new Date().toLocaleDateString("uz-UZ");
+            for (const id of allowedIds()) {
+                await sendMatchCards(id, matches, {
+                    header: `🆕 <b>Yangi import — ${today}</b> · Sotuv ${listings.length} · Xaridor ${buyers.length}`,
+                    max: 12,
+                });
+            }
         }
         return;
     }
@@ -92,16 +113,26 @@ async function handle(msg: TgMsg, chatId: number) {
     if (text === "/report") {
         // Mos e'lonlar telefon bilan chiqsin — nomzodlarni (telefon yo'q) detallaymiz (cap 40)
         try {
-            const buyers = await prisma.realtorBuyer.findMany({ take: 5000 });
+            const bs = await prisma.realtorBuyer.findMany({ take: 5000 });
             const recent = await prisma.realtorListing.findMany({
                 where: { phone: null, sourceId: { not: null } },
                 orderBy: { listedAt: "desc" }, take: 1500,
             });
-            await enrichMany(prelimCandidates(recent, buyers), 40);
+            await enrichMany(prelimCandidates(recent, bs), 40);
         } catch { /* detal bo'lmasa ham ko'rsatamiz */ }
-        await sendDailyReport(chatId, await buildDailyReport());
+        const [listings, buyers] = await Promise.all([
+            prisma.realtorListing.findMany({ take: 2000 }),
+            prisma.realtorBuyer.findMany({ take: 2000 }),
+        ]);
+        const matches = findMatches(listings, buyers, 200);
+        const today = new Date().toLocaleDateString("uz-UZ");
+        await sendMatchCards(chatId, matches, {
+            header: `🏘 <b>Rieltor hisoboti — ${today}</b> · Sotuv ${listings.length} · Xaridor ${buyers.length}`,
+            max: 12,
+        });
         return;
     }
+    if (text === "/bitimlar") { await sendMessage(chatId, await buildPipeline()); return; }
     if (text === "/yangilash") { await handleRefresh(chatId); return; }
     if (text === "/sellers") { await sendMessage(chatId, await buildSellersDump()); return; }
     if (text === "/buyers") { await sendMessage(chatId, await buildBuyersDump()); return; }
@@ -139,12 +170,14 @@ async function handleRefresh(chatId: number) {
             for (const r of await enrichMany(prelimCandidates(recent, newBuyers), 30)) enrichedById.set(r.id, r);
         }
         const recs = [...enrichedById.values()];
-        const report = recs.length ? buildNewMatchReport(recs, buyers) : { text: "", photos: [] };
-        if (report.text) {
-            await sendDailyReport(chatId, report);
-        } else {
-            await sendMessage(chatId, `✅ Yangilandi — ${newListings.length} yangi e'lon · ${newBuyers.length} yangi xaridor. Yangi mos juftlik yo'q.`);
-        }
+        const matches = recs.length ? findMatches(recs, buyers, 200) : [];
+        const n = matches.length
+            ? await sendMatchCards(chatId, matches, {
+                header: `🆕 <b>Yangilandi</b> — ${newListings.length} yangi e'lon · ${newBuyers.length} yangi xaridor`,
+                max: 12, silentIfEmpty: true,
+            })
+            : 0;
+        if (!n) await sendMessage(chatId, `✅ Yangilandi — ${newListings.length} yangi e'lon · ${newBuyers.length} yangi xaridor. Yangi mos juftlik yo'q.`);
     } catch (e) {
         console.error("[realtor-bot] /yangilash", e);
         await sendMessage(chatId, "⚠️ Yangilashda xato bo'ldi. Birozdan so'ng qayta urining.");

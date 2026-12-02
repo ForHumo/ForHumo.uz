@@ -7,8 +7,8 @@ import { NextResponse } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { scrapeNewPartials, scrapeBuyers, enrichMany, pruneOldListings, pruneOldBuyers } from "@/lib/realtor-scrape";
-import { prelimCandidates } from "@/lib/realtor-match";
-import { allowedIds, sendDailyReport, buildNewMatchReport } from "@/lib/realtor-bot";
+import { prelimCandidates, findMatches } from "@/lib/realtor-match";
+import { allowedIds, sendMatchCards } from "@/lib/realtor-bot";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,10 +70,16 @@ export async function GET(req: Request) {
         const enrichedRecs = [...enrichedById.values()];
         enriched = enrichedRecs.length;
         if (enrichedRecs.length) {
-            const report = buildNewMatchReport(enrichedRecs, buyers);
-            if (report.text) {
+            const matches = findMatches(enrichedRecs, buyers, 200);
+            if (matches.length) {
                 const ids = allowedIds();
-                await Promise.all(ids.map((id) => sendDailyReport(id, report)));
+                const today = new Date().toLocaleDateString("uz-UZ");
+                for (const id of ids) {
+                    await sendMatchCards(id, matches, {
+                        header: `🆕 <b>Yangi mos e'lonlar — ${today}</b>`,
+                        max: 12, silentIfEmpty: true,
+                    });
+                }
                 sent = ids.length;
                 matched = 1;
             }

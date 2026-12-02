@@ -195,6 +195,15 @@ export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { scor
         reasons.push(listing.rooms === buyer.rooms ? "xona mos" : "xona ~mos");
     }
 
+    // 6) Maydon (m²) — e'lon maydoni xaridor istagan oraliqda (±10% tolerant)
+    if (listing.areaM2 != null && (buyer.areaMin != null || buyer.areaMax != null)) {
+        const amin = buyer.areaMin ?? 0;
+        const amax = buyer.areaMax ?? Infinity;
+        const tol = 0.10;
+        if (listing.areaM2 < amin * (1 - tol) || listing.areaM2 > amax * (1 + tol)) return null;
+        reasons.push("maydon mos");
+    }
+
     // Kamida 2 mezon tekshirilib mos kelgan bo'lsin (faqat bitta umumiy maydon = shovqin)
     if (reasons.length < 2) return null;
     const score = Math.min(1, reasons.length / 4);
@@ -237,6 +246,13 @@ export function prelimCandidate(listing: RealtorListing, buyer: RealtorBuyer): b
     // Xona
     if (listing.rooms != null && buyer.rooms != null) { if (Math.abs(listing.rooms - buyer.rooms) > 1) return false; potential++; }
     else if (buyer.rooms != null && listing.rooms == null) potential++;
+
+    // Maydon (title'dan — ishonchsiz, potensial; qarama-qarshi bo'lsa rad)
+    if (listing.areaM2 != null && (buyer.areaMin != null || buyer.areaMax != null)) {
+        const amin = buyer.areaMin ?? 0, amax = buyer.areaMax ?? Infinity;
+        if (listing.areaM2 < amin * 0.9 || listing.areaM2 > amax * 1.1) return false;
+        potential++;
+    } else if ((buyer.areaMin != null || buyer.areaMax != null) && listing.areaM2 == null) potential++;
 
     return anchored >= 1 && anchored + potential >= 2;
 }

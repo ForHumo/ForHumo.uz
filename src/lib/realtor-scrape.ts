@@ -209,6 +209,7 @@ async function upsertBuyer(d: JDetail | null): Promise<RealtorBuyer | null> {
         budgetMax: numOrNull(d.pricing?.price_to),
         currency: d.pricing?.currency_display || null,
         rooms: roomsFromTitle(title),
+        areaMin: areaFromTitle(title),             // istalgan maydon (m²) — sarlavhadan (ko'pincha yo'q)
         district: extractDistrict(title),          // istalgan tuman — sarlavhadan
         addressText: d.address_line || null,
         phone: d.phone_number || null,
