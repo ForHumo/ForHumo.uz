@@ -138,13 +138,27 @@ function normCurrency(s?: string | null): "USD" | "UZS" | null {
 export interface Match {
     listing: RealtorListing;
     buyer: RealtorBuyer;
-    score: number;        // 0..1
+    score: number;        // 0..1 — mos-kuch (nechta mezon), BELGI uchun
     reasons: string[];
+    rank: number;         // TARTIB uchun — mezon soni + narx-yaqinligi (sort kaliti)
+}
+
+// Narx byudjet ichida qanchalik "markazda"? 1 = byudjet o'rtasida (ideal), 0 = chekkada.
+// Tartiblashda ishlatiladi — o'rtaga tushgan e'lon chekkasidagidan yuqori chiqadi.
+function priceCloseness(price: number, min: number | null, max: number | null): number {
+    if (min != null && max != null && max > min) {
+        const mid = (min + max) / 2;
+        const half = (max - min) / 2;
+        return Math.max(0, 1 - Math.abs(price - mid) / half);
+    }
+    if (max != null && max > 0) return price <= max ? 0.5 + 0.5 * Math.max(0, (max - price) / max) : 0;
+    return 0.3;
 }
 
 // Bitta juftlik mosmi? mos bo'lsa {score, reasons}, aks holda null.
-export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { score: number; reasons: string[] } | null {
+export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { score: number; reasons: string[]; rank: number } | null {
     const reasons: string[] = [];
+    let closeness = 0;
 
     // 1) Mulk turi — ikkala tomonda bor bo'lsa, mos kelishi shart
     const lt = normType(listing.propertyType);
@@ -172,6 +186,7 @@ export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { scor
         const tol = 0.05;                              // ±5% chegara tolerantligi
         if (listing.price < min * (1 - tol) || listing.price > max * (1 + tol)) return null;
         reasons.push("narx byudjet ichida");
+        closeness = priceCloseness(listing.price, buyer.budgetMin, buyer.budgetMax);
     }
 
     // 5) Xona soni — bor bo'lsa, ±1 tolerant
@@ -183,7 +198,8 @@ export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { scor
     // Kamida 2 mezon tekshirilib mos kelgan bo'lsin (faqat bitta umumiy maydon = shovqin)
     if (reasons.length < 2) return null;
     const score = Math.min(1, reasons.length / 4);
-    return { score, reasons };
+    const rank = reasons.length + 0.5 * closeness;   // asosiy: mezon soni; ichki tartib: narx-yaqinligi
+    return { score, reasons, rank };
 }
 
 // Prelim filtr — LIST'dan kelgan PARTIAL e'lon (narx+tuman ishonchli; tur/xona title'dan,
@@ -236,9 +252,9 @@ export function findMatches(listings: RealtorListing[], buyers: RealtorBuyer[], 
     for (const listing of listings) {
         for (const buyer of buyers) {
             const r = scoreMatch(listing, buyer);
-            if (r) matches.push({ listing, buyer, score: r.score, reasons: r.reasons });
+            if (r) matches.push({ listing, buyer, score: r.score, reasons: r.reasons, rank: r.rank });
         }
     }
-    matches.sort((a, b) => b.score - a.score);
+    matches.sort((a, b) => b.rank - a.rank);   // narx-yaqinligi bilan tartiblangan
     return matches.slice(0, limit);
 }

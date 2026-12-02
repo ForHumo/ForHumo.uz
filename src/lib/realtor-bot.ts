@@ -282,6 +282,8 @@ function strengthDot(score: number): string {
 function listingHead(l: RealtorListing, i: number): string {
     const bits = [`💰 ${money(l.price, l.currency)}`];
     if (l.rooms != null) bits.push(`${l.rooms} xona`);
+    if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
+    if (l.floor) bits.push(`${esc(l.floor)} qavat`);
     if (l.sellerName) bits.push(`👤 ${esc(l.sellerName)}`);
     if (l.phone) bits.push(`📞 ${esc(l.phone)}`);
     if (l.link) bits.push(`🔗 <a href="${esc(l.link)}">link</a>`);
@@ -299,6 +301,8 @@ export async function buildSellersDump(limit = 30): Promise<string> {
     const body = rows.map((l, i) => {
         const bits = [`💰 ${money(l.price, l.currency)}`];
         if (l.rooms != null) bits.push(`${l.rooms} xona`);
+        if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
+        if (l.floor) bits.push(`${esc(l.floor)} qavat`);
         if (l.sellerName) bits.push(`👤 ${esc(l.sellerName)}`);
         bits.push(l.phone ? `📞 ${esc(l.phone)}` : "📞 —");
         if (l.link) bits.push(`🔗 <a href="${esc(l.link)}">link</a>`);

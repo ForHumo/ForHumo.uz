@@ -3,10 +3,11 @@
 // Setup: setWebhook(url=.../api/realtor/bot, secret_token=REALTOR_BOT_WEBHOOK_SECRET).
 
 import { NextResponse, after } from "next/server";
+import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildDailyReport, sendDailyReport, buildSellersDump, buildBuyersDump } from "@/lib/realtor-bot";
+import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildDailyReport, sendDailyReport, buildSellersDump, buildBuyersDump, buildNewMatchReport } from "@/lib/realtor-bot";
 import { prelimCandidates } from "@/lib/realtor-match";
-import { enrichMany } from "@/lib/realtor-scrape";
+import { enrichMany, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
 
 export const runtime = "nodejs";
@@ -45,6 +46,7 @@ const WELCOME =
     "🏘 <b>Rieltor bot</b>\n\n" +
     "📋 Buyruqlar:\n" +
     "/report — hozirgi mos juftliklar hisoboti\n" +
+    "/yangilash — hozir yangi ma'lumot yig'ish (qo'lda)\n" +
     "/sellers — sotuvchilar (e'lonlar) ro'yxati\n" +
     "/buyers — xaridorlar (mijozlar) ro'yxati\n" +
     "/stats — sotuv/xaridor soni\n\n" +
@@ -100,6 +102,7 @@ async function handle(msg: TgMsg, chatId: number) {
         await sendDailyReport(chatId, await buildDailyReport());
         return;
     }
+    if (text === "/yangilash") { await handleRefresh(chatId); return; }
     if (text === "/sellers") { await sendMessage(chatId, await buildSellersDump()); return; }
     if (text === "/buyers") { await sendMessage(chatId, await buildBuyersDump()); return; }
     if (text === "/stats") {
@@ -110,6 +113,42 @@ async function handle(msg: TgMsg, chatId: number) {
 
     // Erkin matn → AI (joriy sotuv+xaridor data ustida)
     if (text.length >= 3) { await aiAnswer(chatId, text); return; }
+}
+
+// /yangilash — qo'lda darhol yangi data yig'ish (kunlik cronни kutmasdan). 60s ichida sig'ishi
+// uchun chegaralangan: LIST tanishda to'xtaydi, xaridor cap 15, detal cap 30. Faqat so'ragan
+// odamga javob (yangi mos topilsa hisobot, aks holda qisqa holat).
+async function handleRefresh(chatId: number) {
+    await sendMessage(chatId, "🔄 Yangi ma'lumot yig'ilyapti… (bir daqiqagacha)");
+    try {
+        const newListings = await scrapeNewPartials({});
+        const newBuyers = await scrapeBuyers({ maxNew: 15 });
+        if (!newListings.length && !newBuyers.length) {
+            await sendMessage(chatId, "✅ Yangilandi — yangi e'lon yoki xaridor yo'q.");
+            return;
+        }
+        const buyers = await prisma.realtorBuyer.findMany({ take: 5000 });
+        const enrichedById = new Map<string, RealtorListing>();
+        if (newListings.length) {
+            for (const r of await enrichMany(prelimCandidates(newListings, buyers), 30)) enrichedById.set(r.id, r);
+        }
+        if (newBuyers.length) {
+            const recent = await prisma.realtorListing.findMany({
+                where: { sourceId: { not: null } }, orderBy: { listedAt: "desc" }, take: 1500,
+            });
+            for (const r of await enrichMany(prelimCandidates(recent, newBuyers), 30)) enrichedById.set(r.id, r);
+        }
+        const recs = [...enrichedById.values()];
+        const report = recs.length ? buildNewMatchReport(recs, buyers) : { text: "", photos: [] };
+        if (report.text) {
+            await sendDailyReport(chatId, report);
+        } else {
+            await sendMessage(chatId, `✅ Yangilandi — ${newListings.length} yangi e'lon · ${newBuyers.length} yangi xaridor. Yangi mos juftlik yo'q.`);
+        }
+    } catch (e) {
+        console.error("[realtor-bot] /yangilash", e);
+        await sendMessage(chatId, "⚠️ Yangilashda xato bo'ldi. Birozdan so'ng qayta urining.");
+    }
 }
 
 async function aiAnswer(chatId: number, question: string) {
