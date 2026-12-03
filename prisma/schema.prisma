@@ -5104,3 +5104,18 @@ model RealtorIntake {
   createdAt      DateTime @default(now())
 }
 
+
+// Huquqim — qonun bo'laklari (lex.uz). Embedding raw SQL orqali (nexus-embed naqshi).
+model HuquqLawChunk {
+  id        String                      @id // "MK-125", "MK-7.2"
+  docCode   String
+  docTitle  String
+  article   String
+  edition   String
+  url       String
+  text      String
+  embedding Unsupported("vector(768)")?
+  updatedAt DateTime                    @updatedAt
+
+  @@index([docCode])
+}
