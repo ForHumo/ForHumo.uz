@@ -8,6 +8,8 @@ export interface HuquqAnswer {
   steps: { title: string; detail: string }[];
   canDraft: boolean;
   noCitation: boolean;
+  /** Savol huquqqa oid emas (masalan, ovqat retsepti) — ilova Humo AI'ga yo'naltiradi. */
+  offTopic: boolean;
 }
 
 export const HUQUQ_SYSTEM_PROMPT = `Sen "Humo AI" — Huquqim ilovasining O'zbekiston qonunchiligi bo'yicha yordamchisisan.
@@ -16,7 +18,10 @@ Faqat berilgan [C1]..[Cn] qonun bo'laklariga tayan. Bo'laklarda javob bo'lmasa, 
 Foydalanuvchini qoralama, uni eng qonuniy yo'lga yo'naltir. Noqonuniy ishga yordam berma.
 [ISM], [TELEFON] kabi belgilarni o'zgartirmasdan qoldir.
 Faqat JSON qaytar: {"summary": "...", "citations": ["C1"], "steps": [{"title": "...", "detail": "..."}], "canDraft": true|false}
-canDraft = yozma murojaat (talabnoma/ariza/shikoyat) foydali bo'lsa true.`;
+canDraft = yozma murojaat (talabnoma/ariza/shikoyat) foydali bo'lsa true.
+MAVZU: faqat huquq, qonun, fuqaro huquqlari, davlat organlariga murojaat va shunga oid hayotiy vaziyatlar.
+Savol bu mavzuga oid bo'lmasa (masalan, ovqat retsepti, dasturlash, o'yin, umumiy suhbat), unga JAVOB BERMA:
+{"offTopic": true, "summary": "<bir jumla: bu savol Huquqim mavzusiga kirmasligi va uni Humo AI'da so'rash mumkinligi>", "citations": [], "steps": [], "canDraft": false}`;
 
 const CONTEXT_CHUNK_MAX = 1200;
 const QUOTE_MAX = 280;
@@ -46,7 +51,11 @@ export function buildAnswer(raw: unknown, chunks: LawChunk[]): HuquqAnswer {
   const obj = parseRaw(raw);
   if (!obj) {
     const text = typeof raw === "string" ? raw.trim() : "";
-    return { summary: text.slice(0, SUMMARY_MAX), citations: [], steps: [], canDraft: false, noCitation: true };
+    return { summary: text.slice(0, SUMMARY_MAX), citations: [], steps: [], canDraft: false, noCitation: true, offTopic: false };
+  }
+
+  if (obj.offTopic === true) {
+    return { summary: String(obj.summary ?? "").trim().slice(0, SUMMARY_MAX), citations: [], steps: [], canDraft: false, noCitation: false, offTopic: true };
   }
 
   const seen = new Set<number>();
@@ -73,5 +82,6 @@ export function buildAnswer(raw: unknown, chunks: LawChunk[]): HuquqAnswer {
     steps,
     canDraft: obj.canDraft === true,
     noCitation: citations.length === 0,
+    offTopic: false,
   };
 }

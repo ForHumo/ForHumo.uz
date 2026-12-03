@@ -28,3 +28,18 @@ describe("buildAnswer", () => {
     expect(buildAnswer({ summary: "S", citations: ["C1"] }, long).citations[0].quote.length).toBeLessThanOrEqual(281);
   });
 });
+
+describe("buildAnswer offTopic", () => {
+  it("mavzudan tashqari savolni belgilaydi va havola/qadamlarni bermaydi", () => {
+    const a = buildAnswer({ offTopic: true, summary: "Bu savol huquqqa oid emas.", citations: ["C1"], steps: [{ title: "T", detail: "D" }], canDraft: true }, chunks);
+    expect(a.offTopic).toBe(true);
+    expect(a.citations).toEqual([]);
+    expect(a.steps).toEqual([]);
+    expect(a.canDraft).toBe(false);
+    expect(a.summary).toBe("Bu savol huquqqa oid emas.");
+  });
+  it("oddiy javobda offTopic false", () => {
+    expect(buildAnswer({ summary: "S", citations: ["C1"] }, chunks).offTopic).toBe(false);
+    expect(buildAnswer("matn", chunks).offTopic).toBe(false);
+  });
+});
