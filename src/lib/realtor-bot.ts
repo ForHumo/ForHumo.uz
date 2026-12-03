@@ -4,8 +4,12 @@
 
 import { prisma } from "@/lib/prisma";
 import { findMatches, scoreMatch, type Match } from "@/lib/realtor-match";
-import { aiText, aiAvailable } from "@/lib/ai";
+import { aiText, aiJSON, aiAvailable } from "@/lib/ai";
 import { Prisma, type RealtorListing, type RealtorBuyer } from "@prisma/client";
+import {
+    type Lang, pickLang, asLang, langLabel, LANGS, DISTRICTS, BUDGET_RANGES, budgetLabel,
+    t, clientManual,
+} from "@/lib/realtor-i18n";
 
 const TOKEN = process.env.REALTOR_BOT_TOKEN;
 
@@ -40,6 +44,72 @@ export async function resolveRole(id: number | string): Promise<Role> {
 export async function isRealtor(id: number | string): Promise<boolean> {
     const r = await resolveRole(id);
     return r === "admin" || r === "realtor";
+}
+
+// Rieltor/admin tili: RealtorAgent.lang (DB) yoki Telegram language_code'dan (env rieltor uchun).
+export async function agentLang(id: number | string, code?: string | null): Promise<Lang> {
+    try {
+        const a = await prisma.realtorAgent.findUnique({ where: { telegramId: String(id) }, select: { lang: true } });
+        if (a?.lang) return asLang(a.lang);
+    } catch { /* DB yo'q → Telegram tilidan */ }
+    return pickLang(code);
+}
+// Rieltor tilini saqlaydi (env rieltor bo'lsa DB yozuvi yaratiladi — faqat til uchun).
+export async function setAgentLang(id: number | string, lang: Lang): Promise<void> {
+    const sid = String(id);
+    try {
+        await prisma.realtorAgent.upsert({
+            where: { telegramId: sid },
+            create: { telegramId: sid, role: "realtor", active: true, lang },
+            update: { lang },
+        });
+    } catch { /* DB yo'q — til saqlanmaydi, lekin oqim buzilmaydi */ }
+}
+
+// ── Telegram menyu komandalari (rol + til) — setMyCommands scope bilan ──
+// Mijoz komandalari rieltorга ko'rinmaydi, rieltor komandalari mijozga ko'rinmaydi.
+type Cmd = { command: string; description: string };
+function clientCmds(lang: Lang): Cmd[] {
+    return [
+        { command: "start", description: t(lang, "cmd.start") },
+        { command: "til", description: t(lang, "cmd.til") },
+        { command: "qidirish", description: t(lang, "cmd.qidirish") },
+        { command: "obunam", description: t(lang, "cmd.obunam") },
+        { command: "qollanma", description: t(lang, "cmd.qollanma") },
+        { command: "yordam", description: t(lang, "cmd.yordam") },
+    ];
+}
+function realtorCmds(lang: Lang): Cmd[] {
+    return [
+        { command: "start", description: t(lang, "cmd.start") },
+        { command: "til", description: t(lang, "cmd.til") },
+        { command: "report", description: t(lang, "cmd.report") },
+        { command: "bitimlar", description: t(lang, "cmd.bitimlar") },
+        { command: "yangilash", description: t(lang, "cmd.yangilash") },
+        { command: "sellers", description: t(lang, "cmd.sellers") },
+        { command: "buyers", description: t(lang, "cmd.buyers") },
+        { command: "stats", description: t(lang, "cmd.stats") },
+        { command: "qollanma", description: t(lang, "cmd.qollanma") },
+    ];
+}
+function adminCmds(lang: Lang): Cmd[] {
+    return [
+        ...realtorCmds(lang),
+        { command: "rieltorlar", description: t(lang, "cmd.rieltorlar") },
+        { command: "rieltor_qoshish", description: t(lang, "cmd.rieltor_qoshish") },
+        { command: "rieltor_chiqar", description: t(lang, "cmd.rieltor_chiqar") },
+        { command: "sozlash", description: t(lang, "cmd.sozlash") },
+    ];
+}
+// Bitta chat uchun menyu (rol+til) — BotCommandScopeChat (foydalanuvchi tanlagan til ustun).
+export async function applyCommandMenus(chatId: number | string, role: Role, lang: Lang): Promise<void> {
+    const cmds = role === "admin" ? adminCmds(lang) : role === "realtor" ? realtorCmds(lang) : clientCmds(lang);
+    await tg("setMyCommands", { commands: cmds, scope: { type: "chat", chat_id: chatId } });
+}
+// Default menyu — barcha yangi (rol belgilanmagan) foydalanuvchi = mijoz; har til uchun.
+export async function applyDefaultClientMenus(): Promise<void> {
+    await tg("setMyCommands", { commands: clientCmds("uz") }); // umumiy fallback
+    for (const lg of LANGS) await tg("setMyCommands", { commands: clientCmds(lg), language_code: lg });
 }
 
 // Telegramdan foydalanuvchi ism/username'ni oladi (rieltor qo'shganda zaxira nom uchun).
@@ -164,69 +234,7 @@ export async function downloadFile(fileId: string): Promise<string | null> {
 }
 
 // ── Qo'llanma (/manual) — rieltor kerak bo'lganda o'qib o'rganadi. sendMessage 4000 belgida o'zi bo'laklaydi. ──
-export const MANUAL =
-    "📖 <b>Rieltor bot — qo'llanma</b>\n\n" +
-    "Bu bot Joymee.uz'dagi e'lonlarni sizning xaridorlaringizga avtomatik moslashtiradi. Har kuni soat <b>09:00</b>da yangi mos juftliklar o'zi keladi — alohida so'rash shart emas. Quyida hammasi sodda tushuntirilgan.\n\n" +
-    "━━━━━━━━━━━━━━━\n" +
-    "<b>1. BUYRUQLAR</b>\n\n" +
-    "/report — hozirgi barcha mos juftliklar (tugmali kartalar)\n" +
-    "/bitimlar — ustida ishlayotgan faol bitimlaringiz\n" +
-    "/yangilash — Joymee'dan hoziroq yangi e'lon tortib olish (09:00ni kutmasdan)\n" +
-    "/sellers — bazadagi sotuvchilar (e'lonlar) ro'yxati\n" +
-    "/buyers — bazadagi xaridorlar ro'yxati\n" +
-    "/stats — nechta e'lon va xaridor borligi\n" +
-    "/manual — shu qo'llanma\n\n" +
-    "━━━━━━━━━━━━━━━\n" +
-    "<b>2. MOS JUFTLIK KARTASINI O'QISH</b>\n\n" +
-    "Har bir karta bitta e'lon + unga mos xaridorni ko'rsatadi. Masalan:\n\n" +
-    "🏢 <b>kvartira · Chilonzor</b> · 🔑 ijara\n" +
-    "💰 5 000 000 so'm/oy 📉 <s>6 000 000 so'm</s> · 3 xona · 72 m² · 5 qavat\n" +
-    "Sotuvchi: 👤 Ali · 📞 +998901234567 · 🔗 e'lon\n" +
-    "🟢 Xaridor: Vali · byudjet 4 000 000–6 000 000 so'm/oy · 📞 +998907654321\n" +
-    "Mos: tuman, narx, xona\n" +
-    "Holat: 🆕 Yangi\n\n" +
-    "<b>Belgilar ma'nosi:</b>\n" +
-    "🏢 kvartira · 🏠 uy/hovli · 🏬 tijorat/ofis · 🏞 yer\n" +
-    "🔑 ijara — bu belgi bo'lmasa e'lon <b>sotuv</b>\n" +
-    "/oy — ijara narxi oyiga\n" +
-    "📉 <s>eski narx</s> — narx tushgan (chizilgani eski narx)\n" +
-    "💰 — narx\n" +
-    "👤 sotuvchi ismi · 📞 telefon · 🔗 Joymee'dagi e'lon\n" +
-    "📞 telefonga <b>bossangiz — nusxalanadi</b> (qo'lda yozib o'tirmang)\n" +
-    "🟢 juda mos (hamma mezon) · 🟡 yaxshi mos · 🔵 qisman mos\n" +
-    "Mos: … — nega mos kelgani (tuman/narx/xona/maydon/tur)\n" +
-    "Holat: … — bitim qaysi bosqichda\n\n" +
-    "━━━━━━━━━━━━━━━\n" +
-    "<b>3. KARTA TUGMALARI (bitimni yuritish)</b>\n\n" +
-    "Har kartada 5 tugma. Mijoz bilan ishni yuritganingiz sari bosib boring:\n\n" +
-    "📞 <b>Bog'landim</b> — xaridorga qo'ng'iroq qildingiz\n" +
-    "👁 <b>Ko'rsatuv</b> — obyektni ko'rsatishga chiqdingiz\n" +
-    "🤝 <b>Kelishildi</b> — tomonlar kelishib oldi\n" +
-    "✅ <b>Yopildi</b> — bitim muvaffaqiyatli tugadi\n" +
-    "❌ <b>Mos emas</b> — bu juftlik to'g'ri kelmadi\n" +
-    "✍️ <b>Murojaat yoz</b> — AI shu mijozga yuboriladigan tayyor xabar matnini yozib beradi. Siz <b>Ruxsat</b> (nusxalab yuboraman), <b>Qayta yoz</b> yoki <b>Bekor</b> ni tanlaysiz. Matn ustiga bossangiz nusxalanadi.\n\n" +
-    "Tugmani bossangiz holat darhol saqlanadi va kartada yangilanadi.\n" +
-    "⚠️ <b>Yopildi</b> yoki <b>Mos emas</b> qilsangiz — bu juftlik keyingi hisobotlarda boshqa ko'rinmaydi (ish tugagan, ro'yxatni bandqilmaydi).\n\n" +
-    "━━━━━━━━━━━━━━━\n" +
-    "<b>4. FAOL BITIMLAR (/bitimlar)</b>\n\n" +
-    "/bitimlar faqat ustida ishlayotgan juftliklarni ko'rsatadi: <b>Bog'lanilgan</b>, <b>Ko'rsatuv</b> va <b>Kelishilgan</b> bosqichidagilar. Yopilgan yoki mos emas qilinganlari bu yerda yo'q. Shunday qilib qaysi mijoz qaysi bosqichda ekanini bir qarashda ko'rasiz.\n\n" +
-    "━━━━━━━━━━━━━━━\n" +
-    "<b>5. O'Z XARIDORLARINGIZNI QO'SHISH (CSV)</b>\n\n" +
-    "Joymee xaridorlaridan tashqari o'z mijozlaringizni ham qo'shsangiz bo'ladi. Ro'yxatni CSV fayl qilib shu chatga tashlang — bot avtomatik o'qiydi va darhol mos juftliklar hisobotini qaytaradi. Eski CSV xaridorlaringiz yangisi bilan almashadi (Joymee xaridorlariga tegmaydi).\n\n" +
-    "CSV sarlavha (birinchi) qatorida shu ustunlar bo'lsin:\n" +
-    "<code>ismi, telefon, byudjet_min, byudjet_max, valyuta, tuman, xonalar, mulk_turi, maydon_min, maydon_max, izoh</code>\n\n" +
-    "━━━━━━━━━━━━━━━\n" +
-    "<b>6. BOT NIMANI KUZATADI</b>\n\n" +
-    "• Sotuv e'lonlari\n" +
-    "• Oylik ijara e'lonlari (🔑)\n" +
-    "• Toshkent shahri + Toshkent viloyati\n" +
-    "• Narxi tushgan e'lonlar (📉)\n\n" +
-    "━━━━━━━━━━━━━━━\n" +
-    "<b>MASLAHAT</b>\n" +
-    "• Botga oddiy savol yozsangiz — AI joriy ma'lumot ustida javob beradi (masalan: \"Chilonzorda 60 mln gacha 2 xona bor nima?\" yoki \"shu mijozga murojaat yoz\").\n" +
-    "• Yangi mos juftliklar har kuni 09:00da o'zi keladi.\n" +
-    "• Tezroq ko'rmoqchi bo'lsangiz /yangilash bosing.\n" +
-    "• Biror mezon juda qattiq yoki yumshoq tuyulsa — ayting, sozlab beramiz.";
+// Rieltor qo'llanmasi endi i18n: realtorManual(lang) (realtor-i18n.ts). Eski MANUAL const olib tashlandi.
 
 // ── CSV parser (tirnoqli maydon, ichki vergul/qator) ──
 export function parseCsv(text: string): string[][] {
@@ -450,66 +458,66 @@ function strengthDot(score: number): string {
 }
 
 // Bitta e'lon sarlavhasi
-function listingHead(l: RealtorListing, i: number): string {
-    const bits = [`💰 ${money(l.price, l.currency)}`];
-    if (l.rooms != null) bits.push(`${l.rooms} xona`);
+function listingHead(lang: Lang, l: RealtorListing, i: number): string {
+    const bits = [priceBit(lang, l)];
+    if (l.rooms != null) bits.push(`${l.rooms} ${t(lang, "unit.room")}`);
     if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
-    if (l.floor) bits.push(`${esc(l.floor)} qavat`);
+    if (l.floor) bits.push(`${esc(l.floor)} ${t(lang, "lbl.floor")}`);
     if (l.sellerName) bits.push(`👤 ${esc(l.sellerName)}`);
     if (l.phone) bits.push(`📞 ${esc(l.phone)}`);
     if (l.link) bits.push(`🔗 <a href="${esc(l.link)}">link</a>`);
     if (l.photos?.length) bits.push(`🖼 ${l.photos.length}`);
-    return `${typeIcon(l.propertyType)} <b>${i}. ${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}</b>\n` +
+    return `${typeIcon(l.propertyType)} <b>${i}. ${esc(l.propertyType || t(lang, "lbl.prop"))} · ${esc(l.district || "")}</b>${dealTag(lang, l.dealType)}\n` +
         bits.join(" · ");
 }
 
-// /sellers — sotuvchi (e'lon) ma'lumotini tashlaydi (AI'siz, oddiy ro'yxat). So'nggi N ta.
-export async function buildSellersDump(limit = 30): Promise<string> {
+// /sellers — sotuvchi (e'lon) ro'yxati (AI'siz). So'nggi N ta.
+export async function buildSellersDump(limit = 30, lang: Lang = "uz"): Promise<string> {
     const total = await prisma.realtorListing.count();
-    if (!total) return "🏠 Sotuvchi (e'lon) yo'q. Kunlik yig'ish 09:00da avtomatik ishlaydi.";
+    if (!total) return t(lang, "sellers.none");
     const rows = await prisma.realtorListing.findMany({ orderBy: { listedAt: "desc" }, take: limit });
-    const head = `🏠 <b>Sotuvchilar (e'lonlar): ${total} ta</b> — so'nggi ${rows.length}:\n`;
+    const head = t(lang, "sellers.head", { total, n: rows.length }) + "\n";
     const body = rows.map((l, i) => {
-        const bits = [priceBit(l)];
-        if (l.rooms != null) bits.push(`${l.rooms} xona`);
+        const bits = [priceBit(lang, l)];
+        if (l.rooms != null) bits.push(`${l.rooms} ${t(lang, "unit.room")}`);
         if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
-        if (l.floor) bits.push(`${esc(l.floor)} qavat`);
+        if (l.floor) bits.push(`${esc(l.floor)} ${t(lang, "lbl.floor")}`);
         if (l.sellerName) bits.push(`👤 ${esc(l.sellerName)}`);
         bits.push(l.phone ? `📞 ${esc(l.phone)}` : "📞 —");
         if (l.link) bits.push(`🔗 <a href="${esc(l.link)}">link</a>`);
-        return `${typeIcon(l.propertyType)} ${i + 1}. ${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}${dealTag(l.dealType)}\n${bits.join(" · ")}`;
+        return `${typeIcon(l.propertyType)} ${i + 1}. ${esc(l.propertyType || t(lang, "lbl.prop"))} · ${esc(l.district || "")}${dealTag(lang, l.dealType)}\n${bits.join(" · ")}`;
     }).join("\n");
     return head + body;
 }
 
-// /buyers — xaridor (Abduazim mijozlari) ma'lumotini tashlaydi (AI'siz, oddiy ro'yxat).
-export async function buildBuyersDump(limit = 100): Promise<string> {
+// /buyers — xaridor ro'yxati (AI'siz).
+export async function buildBuyersDump(limit = 100, lang: Lang = "uz"): Promise<string> {
     const total = await prisma.realtorBuyer.count();
-    if (!total) return "👤 Xaridor yo'q. Xaridor CSV yuklang (ustunlar: ismi, telefon, byudjet_min, byudjet_max, valyuta, tuman, xonalar, mulk_turi).";
+    if (!total) return t(lang, "buyers.none");
     const rows = await prisma.realtorBuyer.findMany({ orderBy: { importedAt: "desc" }, take: limit });
-    const head = `👤 <b>Xaridorlar: ${total} ta</b>:\n`;
+    const head = t(lang, "buyers.head", { total }) + "\n";
     const body = rows.map((b, i) => {
         const budget = `${money(b.budgetMin, b.currency)}–${money(b.budgetMax, b.currency)}`;
-        const bits = [b.name ? esc(b.name) : "xaridor", `byudjet ${budget}`];
+        const bits = [b.name ? esc(b.name) : t(lang, "lbl.anon.buyer"), `${t(lang, "lbl.budget")} ${budget}`];
         if (b.district) bits.push(esc(b.district));
-        if (b.rooms != null) bits.push(`${b.rooms} xona`);
+        if (b.rooms != null) bits.push(`${b.rooms} ${t(lang, "unit.room")}`);
         if (b.phone) bits.push(`📞 ${esc(b.phone)}`);
         return `${i + 1}. ${bits.join(" · ")}`;
     }).join("\n");
     return head + body;
 }
 // E'longa mos bitta xaridor qatori (chapda mos-kuch belgisi)
-function buyerLine(b: RealtorBuyer, reasons: string[], score: number): string {
+function buyerLine(lang: Lang, b: RealtorBuyer, reasons: string[], score: number): string {
     const budget = `${money(b.budgetMin, b.currency)}–${money(b.budgetMax, b.currency)}`;
-    const bits = [b.name ? esc(b.name) : "xaridor", `byudjet ${budget}`];
-    if (b.rooms != null) bits.push(`${b.rooms} xona`);
+    const bits = [b.name ? esc(b.name) : t(lang, "lbl.anon.buyer"), `${t(lang, "lbl.budget")} ${budget}`];
+    if (b.rooms != null) bits.push(`${b.rooms} ${t(lang, "unit.room")}`);
     if (b.phone) bits.push(`📞 ${esc(b.phone)}`);
     return `${strengthDot(score)} ${bits.join(" · ")} [${reasons.join(", ")}]`;
 }
 
 export interface DailyReport { text: string; photos: { url: string; caption: string }[] }
 
-export async function buildDailyReport(maxListings = 40): Promise<DailyReport> {
+export async function buildDailyReport(maxListings = 40, lang: Lang = "uz"): Promise<DailyReport> {
     const [listings, buyers] = await Promise.all([
         prisma.realtorListing.findMany({ take: 2000 }),
         prisma.realtorBuyer.findMany({ take: 2000 }),
@@ -519,13 +527,9 @@ export async function buildDailyReport(maxListings = 40): Promise<DailyReport> {
     const times = [...listings, ...buyers].map((r) => r.importedAt.getTime());
     const newest = times.length ? Math.max(...times) : 0;
     const ageH = newest ? (Date.now() - newest) / 3600000 : 0;
-    const freshness = newest ? `\n🕐 Data yangilangan: ${new Date(newest).toLocaleString("uz-UZ")}` : "";
-    // 24 soatdan eski bo'lsa — cron eski datani takrorlamasligi uchun ogohlantirish
-    const stale = newest && ageH > 24
-        ? `\n⚠️ <b>DATA ESKIRGAN</b> — oxirgi yangilanish ${Math.floor(ageH)} soat oldin. Yangi CSV yuklang.`
-        : "";
+    const freshness = newest ? "\n" + t(lang, "r.freshness", { time: new Date(newest).toLocaleString("uz-UZ") }) : "";
+    const stale = newest && ageH > 24 ? "\n" + t(lang, "r.stale", { h: Math.floor(ageH) }) : "";
 
-    // E'lon bo'yicha guruhlash — matches score bo'yicha tartibli, Map tartibni saqlaydi.
     const groups = new Map<string, { listing: RealtorListing; buyers: { buyer: RealtorBuyer; reasons: string[]; score: number }[] }>();
     for (const m of matches) {
         let g = groups.get(m.listing.id);
@@ -533,38 +537,29 @@ export async function buildDailyReport(maxListings = 40): Promise<DailyReport> {
         g.buyers.push({ buyer: m.buyer, reasons: m.reasons, score: m.score });
     }
 
-    const head =
-        `🏘 <b>Rieltor hisoboti — ${today}</b>${stale}\n` +
-        `Sotuv: ${listings.length} · Xaridor: ${buyers.length} · Mos juftlik: ${matches.length} · Mos e'lon: ${groups.size}${freshness}\n`;
+    const counts = `${t(lang, "r.c.sale")}: ${listings.length} · ${t(lang, "r.c.buyer")}: ${buyers.length} · ${t(lang, "r.c.match")}: ${matches.length} · ${t(lang, "r.c.listing")}: ${groups.size}`;
+    const head = `${t(lang, "r.report.header", { today })}${stale}\n${counts}${freshness}\n`;
 
-    if (!groups.size) {
-        return { text: head + `\nMos juftlik topilmadi. (Data yuklang: sotuv + xaridor CSV)`, photos: [] };
-    }
+    if (!groups.size) return { text: head + "\n" + t(lang, "r.none"), photos: [] };
 
     const shown = [...groups.values()].slice(0, maxListings);
     const blocks = shown.map((g, i) => {
-        const label = g.buyers.length > 1 ? `👥 Mos xaridorlar (${g.buyers.length}):` : "👤 Mos xaridor:";
-        const subs = g.buyers.map((x) => buyerLine(x.buyer, x.reasons, x.score)).join("\n");
-        return `${listingHead(g.listing, i + 1)}\n${label}\n${subs}`;
+        const label = g.buyers.length > 1 ? `👥 ${t(lang, "lbl.buyer")} (${g.buyers.length}):` : `👤 ${t(lang, "lbl.buyer")}:`;
+        const subs = g.buyers.map((x) => buyerLine(lang, x.buyer, x.reasons, x.score)).join("\n");
+        return `${listingHead(lang, g.listing, i + 1)}\n${label}\n${subs}`;
     });
-    const more = groups.size > shown.length ? `\n\n…va yana ${groups.size - shown.length} ta mos e'lon.` : "";
+    const more = groups.size > shown.length ? "\n\n" + t(lang, "r.more", { n: groups.size - shown.length }) : "";
     const text = head + "\n" + blocks.join("\n\n") + more;
 
-    // Top mos e'lonlarning birinchi rasmi (maks 3) — matn ostidan alohida rasm sifatida
-    const photos = shown
-        .filter((g) => g.listing.photos?.length)
-        .slice(0, 3)
-        .map((g) => ({
-            url: g.listing.photos[0],
-            caption: `${typeIcon(g.listing.propertyType)} ${g.listing.propertyType || "mulk"} · ${g.listing.district || ""} — 💰 ${money(g.listing.price, g.listing.currency)}${g.listing.link ? `\n🔗 ${g.listing.link}` : ""}`,
-        }));
-
+    const photos = shown.filter((g) => g.listing.photos?.length).slice(0, 3).map((g) => ({
+        url: g.listing.photos[0],
+        caption: `${typeIcon(g.listing.propertyType)} ${g.listing.propertyType || t(lang, "lbl.prop")} · ${g.listing.district || ""} — 💰 ${money(g.listing.price, g.listing.currency)}${g.listing.link ? `\n🔗 ${g.listing.link}` : ""}`,
+    }));
     return { text, photos };
 }
 
-// Faqat berilgan (yangi yig'ilgan) e'lonlar bo'yicha mos juftlik hisoboti — kunlik scrape cron
-// ishlatadi. Yangi mos topilmasa bo'sh matn qaytaradi (cron hech narsa yubormaydi — takror yo'q).
-export function buildNewMatchReport(listings: RealtorListing[], buyers: RealtorBuyer[], maxListings = 40): DailyReport {
+// Faqat berilgan (yangi yig'ilgan) e'lonlar bo'yicha hisobot — kunlik scrape cron. Mos yo'q → bo'sh.
+export function buildNewMatchReport(listings: RealtorListing[], buyers: RealtorBuyer[], maxListings = 40, lang: Lang = "uz"): DailyReport {
     const matches = findMatches(listings, buyers, 1000);
     if (!matches.length) return { text: "", photos: [] };
 
@@ -576,26 +571,21 @@ export function buildNewMatchReport(listings: RealtorListing[], buyers: RealtorB
     }
 
     const now = new Date().toLocaleString("uz-UZ");
-    const head =
-        `🆕 <b>Yangi mos e'lonlar</b> — ${now}\n` +
-        `Yangi sotuv: ${listings.length} · Mos juftlik: ${matches.length} · Mos e'lon: ${groups.size}\n`;
+    const counts = `${t(lang, "r.c.sale")}: ${listings.length} · ${t(lang, "r.c.match")}: ${matches.length} · ${t(lang, "r.c.listing")}: ${groups.size}`;
+    const head = `${t(lang, "r.new.header", { now })}\n${counts}\n`;
 
     const shown = [...groups.values()].slice(0, maxListings);
     const blocks = shown.map((g, i) => {
-        const label = g.buyers.length > 1 ? `👥 Mos xaridorlar (${g.buyers.length}):` : "👤 Mos xaridor:";
-        const subs = g.buyers.map((x) => buyerLine(x.buyer, x.reasons, x.score)).join("\n");
-        return `${listingHead(g.listing, i + 1)}\n${label}\n${subs}`;
+        const label = g.buyers.length > 1 ? `👥 ${t(lang, "lbl.buyer")} (${g.buyers.length}):` : `👤 ${t(lang, "lbl.buyer")}:`;
+        const subs = g.buyers.map((x) => buyerLine(lang, x.buyer, x.reasons, x.score)).join("\n");
+        return `${listingHead(lang, g.listing, i + 1)}\n${label}\n${subs}`;
     });
-    const more = groups.size > shown.length ? `\n\n…va yana ${groups.size - shown.length} ta mos e'lon.` : "";
+    const more = groups.size > shown.length ? "\n\n" + t(lang, "r.more", { n: groups.size - shown.length }) : "";
 
-    const photos = shown
-        .filter((g) => g.listing.photos?.length)
-        .slice(0, 3)
-        .map((g) => ({
-            url: g.listing.photos[0],
-            caption: `${typeIcon(g.listing.propertyType)} ${g.listing.propertyType || "mulk"} · ${g.listing.district || ""} — 💰 ${money(g.listing.price, g.listing.currency)}${g.listing.link ? `\n🔗 ${g.listing.link}` : ""}`,
-        }));
-
+    const photos = shown.filter((g) => g.listing.photos?.length).slice(0, 3).map((g) => ({
+        url: g.listing.photos[0],
+        caption: `${typeIcon(g.listing.propertyType)} ${g.listing.propertyType || t(lang, "lbl.prop")} · ${g.listing.district || ""} — 💰 ${money(g.listing.price, g.listing.currency)}${g.listing.link ? `\n🔗 ${g.listing.link}` : ""}`,
+    }));
     return { text: head + "\n" + blocks.join("\n\n") + more, photos };
 }
 
@@ -610,59 +600,57 @@ export async function sendDailyReport(chatId: number | string, report: DailyRepo
 // ── Bitim quvuri (RealtorLead) — holat + inline tugmalar ──
 // Holat kodlari (callback_data qisqa bo'lishi uchun: "ld:<id>:<kod>")
 const CODE_STATUS: Record<string, string> = { c: "CONTACTED", v: "VIEWING", k: "DEAL", z: "CLOSED", x: "DEAD" };
-const STATUS_LABEL: Record<string, string> = {
-    NEW: "🆕 Yangi", CONTACTED: "📞 Bog'lanildi", VIEWING: "👁 Ko'rsatuv",
-    DEAL: "🤝 Kelishildi", CLOSED: "✅ Yopildi", DEAD: "❌ Mos emas",
-};
 const DONE_STATUSES = new Set(["CLOSED", "DEAD"]);
+function stLabel(lang: Lang, status: string): string { return t(lang, "st." + status); }
 
 // Deal yorlig'i (ijara) + narx (ijara "/oy", narx tushgan bo'lsa 📉 eski narx chizilgan)
-function dealTag(dealType?: string | null): string { return dealType === "RENT" ? " · 🔑 ijara" : ""; }
-function priceBit(l: RealtorListing): string {
-    const per = l.dealType === "RENT" ? "/oy" : "";
+function dealTag(lang: Lang, dealType?: string | null): string { return dealType === "RENT" ? ` · 🔑 ${t(lang, "tag.rent")}` : ""; }
+function priceBit(lang: Lang, l: RealtorListing): string {
+    const per = l.dealType === "RENT" ? t(lang, "unit.month") : "";
     const drop = (l.prevPrice != null && l.price != null && l.prevPrice > l.price)
         ? ` 📉 <s>${money(l.prevPrice, l.currency)}</s>` : "";
     return `💰 ${money(l.price, l.currency)}${per}${drop}`;
 }
-function budgetBit(b: RealtorBuyer): string {
-    const per = b.dealType === "RENT" ? "/oy" : "";
-    return `byudjet ${money(b.budgetMin, b.currency)}–${money(b.budgetMax, b.currency)}${per}`;
+function budgetBit(lang: Lang, b: RealtorBuyer): string {
+    const per = b.dealType === "RENT" ? t(lang, "unit.month") : "";
+    return `${t(lang, "lbl.budget")} ${money(b.budgetMin, b.currency)}–${money(b.budgetMax, b.currency)}${per}`;
 }
 
 // Bitta mos juftlik kartasi (e'lon + xaridor + holat). Telefon <code> — bosib nusxa olinadi.
-function matchCardText(l: RealtorListing, b: RealtorBuyer, reasons: string[], score: number, status: string): string {
-    const lbits = [priceBit(l)];
-    if (l.rooms != null) lbits.push(`${l.rooms} xona`);
+function matchCardText(lang: Lang, l: RealtorListing, b: RealtorBuyer, reasons: string[], score: number, status: string): string {
+    const room = t(lang, "unit.room");
+    const lbits = [priceBit(lang, l)];
+    if (l.rooms != null) lbits.push(`${l.rooms} ${room}`);
     if (l.areaM2 != null) lbits.push(`${l.areaM2} m²`);
-    if (l.floor) lbits.push(`${esc(l.floor)} qavat`);
+    if (l.floor) lbits.push(`${esc(l.floor)} ${t(lang, "lbl.floor")}`);
     const seller: string[] = [];
     if (l.sellerName) seller.push(`👤 ${esc(l.sellerName)}`);
     if (l.phone) seller.push(`📞 <code>${esc(l.phone)}</code>`);
-    if (l.link) seller.push(`🔗 <a href="${esc(l.link)}">e'lon</a>`);
-    const bbits = [b.name ? esc(b.name) : "xaridor", budgetBit(b)];
-    if (b.rooms != null) bbits.push(`${b.rooms} xona`);
+    if (l.link) seller.push(`🔗 <a href="${esc(l.link)}">${t(lang, "r.c.listing")}</a>`);
+    const bbits = [b.name ? esc(b.name) : t(lang, "lbl.anon.buyer"), budgetBit(lang, b)];
+    if (b.rooms != null) bbits.push(`${b.rooms} ${room}`);
     if (b.phone) bbits.push(`📞 <code>${esc(b.phone)}</code>`);
     return [
-        `${typeIcon(l.propertyType)} <b>${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}</b>${dealTag(l.dealType)}`,
+        `${typeIcon(l.propertyType)} <b>${esc(l.propertyType || t(lang, "lbl.prop"))} · ${esc(l.district || "")}</b>${dealTag(lang, l.dealType)}`,
         lbits.join(" · "),
-        seller.length ? `Sotuvchi: ${seller.join(" · ")}` : "",
-        `${strengthDot(score)} Xaridor: ${bbits.join(" · ")}`,
-        reasons.length ? `Mos: ${reasons.join(", ")}` : "",
-        `Holat: <b>${STATUS_LABEL[status] || status}</b>`,
+        seller.length ? `${t(lang, "lbl.seller")}: ${seller.join(" · ")}` : "",
+        `${strengthDot(score)} ${t(lang, "lbl.buyer")}: ${bbits.join(" · ")}`,
+        reasons.length ? `${t(lang, "lbl.match")}: ${reasons.join(", ")}` : "",
+        `${t(lang, "lbl.status")}: <b>${stLabel(lang, status)}</b>`,
     ].filter(Boolean).join("\n");
 }
 
 // Karta tugmalari (bajarilmagan juftlik uchun). Yopilgan/o'lik bo'lsa tugmasiz.
 // buyerSub: xaridor Telegram obunachisi bo'lsa — "Mijozga yubor" tugmasi (ruxsat-gate).
-function matchCardKeyboard(leadId: number, buyerSub?: { subscriber: boolean; sent: boolean }): { inline_keyboard: { text: string; callback_data: string }[][] } {
+function matchCardKeyboard(lang: Lang, leadId: number, buyerSub?: { subscriber: boolean; sent: boolean }): { inline_keyboard: { text: string; callback_data: string }[][] } {
     const rows: { text: string; callback_data: string }[][] = [
-        [{ text: "📞 Bog'landim", callback_data: `ld:${leadId}:c` }, { text: "👁 Ko'rsatuv", callback_data: `ld:${leadId}:v` }],
-        [{ text: "🤝 Kelishildi", callback_data: `ld:${leadId}:k` }, { text: "✅ Yopildi", callback_data: `ld:${leadId}:z` }],
-        [{ text: "❌ Mos emas", callback_data: `ld:${leadId}:x` }],
-        [{ text: "✍️ Murojaat yoz", callback_data: `dm:${leadId}` }],
+        [{ text: t(lang, "b.contacted"), callback_data: `ld:${leadId}:c` }, { text: t(lang, "b.viewing"), callback_data: `ld:${leadId}:v` }],
+        [{ text: t(lang, "b.deal"), callback_data: `ld:${leadId}:k` }, { text: t(lang, "b.closed"), callback_data: `ld:${leadId}:z` }],
+        [{ text: t(lang, "b.dead"), callback_data: `ld:${leadId}:x` }],
+        [{ text: t(lang, "b.draft"), callback_data: `dm:${leadId}` }],
     ];
     if (buyerSub?.subscriber) {
-        rows.push([{ text: buyerSub.sent ? "✅ Mijozga yuborilgan" : "📨 Mijozga yubor", callback_data: `bs:${leadId}` }]);
+        rows.push([{ text: buyerSub.sent ? t(lang, "b.sent") : t(lang, "b.send"), callback_data: `bs:${leadId}` }]);
     }
     return { inline_keyboard: rows };
 }
@@ -672,12 +660,13 @@ function matchCardKeyboard(leadId: number, buyerSub?: { subscriber: boolean; sen
 export async function sendMatchCards(
     chatId: number | string,
     matches: Match[],
-    opts: { header: string; max?: number; silentIfEmpty?: boolean },
+    opts: { header: string; max?: number; silentIfEmpty?: boolean; lang?: Lang },
 ): Promise<number> {
+    const lang = opts.lang ?? "uz";
     const max = opts.max ?? 12;
     const consider = matches.slice(0, 80);
     if (!consider.length) {
-        if (!opts.silentIfEmpty) await sendMessage(chatId, `${opts.header}\nMos juftlik topilmadi.`);
+        if (!opts.silentIfEmpty) await sendMessage(chatId, `${opts.header}\n${t(lang, "r.none")}`);
         return 0;
     }
     const leads = await prisma.realtorLead.findMany({
@@ -690,11 +679,11 @@ export async function sendMatchCards(
         return !L || !DONE_STATUSES.has(L.status);
     });
     if (!active.length) {
-        if (!opts.silentIfEmpty) await sendMessage(chatId, `${opts.header}\nFaol mos juftlik yo'q (hammasi yopilgan/rad etilgan).`);
+        if (!opts.silentIfEmpty) await sendMessage(chatId, `${opts.header}\n${t(lang, "r.active.none")}`);
         return 0;
     }
     const shown = active.slice(0, max);
-    await sendMessage(chatId, `${opts.header}\nFaol mos: <b>${active.length}</b> — eng yaxshisi ${shown.length} ta:`);
+    await sendMessage(chatId, `${opts.header}\n${t(lang, "r.active", { n: active.length, k: shown.length })}`);
     for (const m of shown) {
         const key = `${m.listing.id}|${m.buyer.id}`;
         let L = lmap.get(key);
@@ -710,19 +699,20 @@ export async function sendMatchCards(
         const buyerSub = { subscriber: !!m.buyer.telegramChatId && !m.buyer.subPaused, sent: !!L.sentToBuyerAt };
         await tg("sendMessage", {
             chat_id: chatId,
-            text: matchCardText(m.listing, m.buyer, m.reasons, m.score, L.status),
+            text: matchCardText(lang, m.listing, m.buyer, m.reasons, m.score, L.status),
             parse_mode: "HTML",
             disable_web_page_preview: true,
-            reply_markup: matchCardKeyboard(L.id, buyerSub),
+            reply_markup: matchCardKeyboard(lang, L.id, buyerSub),
         });
     }
     return shown.length;
 }
 
-interface TgCallbackQuery { id: string; from?: { id: number; first_name?: string; username?: string }; data?: string; message?: { message_id: number; chat: { id: number } } }
+interface TgCallbackQuery { id: string; from?: { id: number; first_name?: string; username?: string; language_code?: string }; data?: string; message?: { message_id: number; chat: { id: number } } }
 
 // Inline tugma bosilganda — leadни yangilaydi, toast ko'rsatadi, kartani qayta chizadi.
 export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
+    const lang = cq.from ? await agentLang(cq.from.id, cq.from.language_code) : "uz";
     const mm = (cq.data || "").match(/^ld:(\d+):([cvkzx])$/);
     if (!mm) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
     const leadId = parseInt(mm[1], 10);
@@ -730,8 +720,8 @@ export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
     let lead: { listingId: string; buyerId: string; sentToBuyerAt: Date | null } | null = null;
     try {
         lead = await prisma.realtorLead.update({ where: { id: leadId }, data: { status }, select: { listingId: true, buyerId: true, sentToBuyerAt: true } });
-    } catch { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Topilmadi" }); return; }
-    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: `Belgilandi: ${STATUS_LABEL[status]}` });
+    } catch { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: t(lang, "notfound") }); return; }
+    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: stLabel(lang, status) });
 
     const msg = cq.message;
     if (!msg) return;
@@ -742,7 +732,7 @@ export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
     if (!l || !b) {
         await tg("editMessageText", {
             chat_id: msg.chat.id, message_id: msg.message_id,
-            text: `Holat: <b>${STATUS_LABEL[status] || status}</b> (e'lon/xaridor o'chirilgan)`, parse_mode: "HTML",
+            text: `${t(lang, "lbl.status")}: <b>${stLabel(lang, status)}</b>`, parse_mode: "HTML",
             reply_markup: { inline_keyboard: [] },
         });
         return;
@@ -751,67 +741,70 @@ export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
     const buyerSub = { subscriber: !!b.telegramChatId && !b.subPaused, sent: !!lead.sentToBuyerAt };
     await tg("editMessageText", {
         chat_id: msg.chat.id, message_id: msg.message_id,
-        text: matchCardText(l, b, r?.reasons ?? [], r?.score ?? 0, status),
+        text: matchCardText(lang, l, b, r?.reasons ?? [], r?.score ?? 0, status),
         parse_mode: "HTML", disable_web_page_preview: true,
-        reply_markup: DONE_STATUSES.has(status) ? { inline_keyboard: [] } : matchCardKeyboard(leadId, buyerSub),
+        reply_markup: DONE_STATUSES.has(status) ? { inline_keyboard: [] } : matchCardKeyboard(lang, leadId, buyerSub),
     });
 }
 
 // ── Murojaat loyihasi (AI yozadi, rieltor tasdiqlaydi) ──
 // Dictator uslubidagi gate: bot avtomat yubormaydi — rieltor "Ruxsat/Qayta yoz/Bekor" bilan boshqaradi.
-function listingLine(l: RealtorListing): string {
+type ListingLike = Pick<RealtorListing, "propertyType" | "district" | "rooms" | "areaM2" | "floor" | "price" | "currency" | "dealType">;
+function listingLine(lang: Lang, l: ListingLike): string {
     const bits: string[] = [];
     if (l.propertyType) bits.push(l.propertyType);
     if (l.district) bits.push(l.district);
-    if (l.rooms != null) bits.push(`${l.rooms} xona`);
+    if (l.rooms != null) bits.push(`${l.rooms} ${t(lang, "unit.room")}`);
     if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
-    if (l.floor) bits.push(`${l.floor} qavat`);
-    if (l.price != null) bits.push(`${money(l.price, l.currency)}${l.dealType === "RENT" ? "/oy" : ""}`);
+    if (l.floor) bits.push(`${l.floor} ${t(lang, "lbl.floor")}`);
+    if (l.price != null) bits.push(`${money(l.price, l.currency)}${l.dealType === "RENT" ? t(lang, "unit.month") : ""}`);
     return bits.join(", ");
 }
-// AI yo'q / xato bo'lsa ishlaydigan oddiy shablon (fail-safe).
-function draftTemplate(l: RealtorListing, b: RealtorBuyer): string {
-    const salom = b.name ? `Assalomu alaykum, ${b.name}.` : "Assalomu alaykum.";
-    const dealWord = l.dealType === "RENT" ? "ijaraga uy" : "uy";
-    const want = b.district ? `${b.district}dan ${dealWord}` : dealWord;
-    return `${salom} Siz ${want} qidirayotgan edingiz. Mos variant chiqdi: ${listingLine(l)}. Ko'rishni xohlaysizmi? Qulay vaqtingizni ayting.`;
+// AI yo'q / xato bo'lsa ishlaydigan oddiy shablon (fail-safe). clientLang — mijoz tili.
+function draftTemplate(clientLang: Lang, l: RealtorListing, b: RealtorBuyer): string {
+    const name = b.name ? (clientLang === "en" ? ` ${b.name}` : `, ${b.name}`) : "";
+    return t(clientLang, "draft.tpl", { name, listing: listingLine(clientLang, l) });
 }
-async function draftOutreach(l: RealtorListing, b: RealtorBuyer): Promise<string> {
-    if (!aiAvailable()) return draftTemplate(l, b);
+// Murojaat matni MIJOZ tilida yoziladi (mijozga yuboriladi).
+async function draftOutreach(clientLang: Lang, l: RealtorListing, b: RealtorBuyer): Promise<string> {
+    if (!aiAvailable()) return draftTemplate(clientLang, l, b);
+    const langName = clientLang === "ru" ? "rus tilida (на русском)" : clientLang === "en" ? "ingliz tilida (in English)" : "o'zbek tilida";
     const ctx = JSON.stringify({
         mijoz: { ism: b.name, tuman: b.district, xona: b.rooms, byudjet: [b.budgetMin, b.budgetMax], tur: b.dealType },
         elon: { tur: l.propertyType, tuman: l.district, xona: l.rooms, maydon: l.areaM2, qavat: l.floor, narx: l.price, valyuta: l.currency, tur_deal: l.dealType },
     });
     const prompt =
-        "Sen ko'chmas mulk rieltori nomidan mijozga yuboriladigan qisqa murojaat matnini yozasan. " +
-        "Hurmatli, tabiiy o'zbekcha, 2-3 jumla. deal: SALE=sotuv, RENT=oylik ijara. " +
+        `Sen ko'chmas mulk rieltori nomidan mijozga yuboriladigan qisqa murojaat matnini ${langName} yozasan. ` +
+        "Hurmatli, tabiiy, 2-3 jumla. deal: SALE=sotuv, RENT=oylik ijara. " +
         "Mijoz talabiga mos yangi e'lon haqida xabar ber, narx va asosiy ma'lumotni qisqa ayt, ko'rishga taklif qil. " +
         "Ma'lumotda yo'q narsani to'qima. Faqat xabar matnini yoz — sarlavha, izoh yoki qo'shimcha belgi qo'shma.\n\n" +
         `MA'LUMOT:\n${ctx}`;
-    const t = (await aiText(prompt, { temperature: 0.7 }).catch(() => "")).trim();
-    return t || draftTemplate(l, b);
+    const out = (await aiText(prompt, { temperature: 0.7 }).catch(() => "")).trim();
+    return out || draftTemplate(clientLang, l, b);
 }
-function draftMessageText(b: RealtorBuyer, draft: string): string {
+// Wrapper RIELTOR tilida (rieltor ko'radi), draft matni mijoz tilida.
+function draftMessageText(rLang: Lang, b: RealtorBuyer, draft: string): string {
     const phone = b.phone ? `\n📞 <code>${esc(b.phone)}</code>` : "";
     return [
-        `✍️ <b>Murojaat loyihasi</b> — ${b.name ? esc(b.name) : "xaridor"}${phone}`,
+        `${t(rLang, "draft.title")} — ${b.name ? esc(b.name) : t(rLang, "lbl.anon.buyer")}${phone}`,
         "",
         `<code>${esc(draft)}</code>`,
         "",
-        "Nusxalab yuboring yoki tasdiqlang:",
+        t(rLang, "draft.copy"),
     ].join("\n");
 }
-function draftKeyboard(leadId: number): { inline_keyboard: { text: string; callback_data: string }[][] } {
+function draftKeyboard(rLang: Lang, leadId: number): { inline_keyboard: { text: string; callback_data: string }[][] } {
     return {
         inline_keyboard: [
-            [{ text: "✅ Ruxsat (yuboraman)", callback_data: `dma:${leadId}` }, { text: "🔄 Qayta yoz", callback_data: `dmr:${leadId}` }],
-            [{ text: "❌ Bekor", callback_data: `dmx:${leadId}` }],
+            [{ text: t(rLang, "b.allow"), callback_data: `dma:${leadId}` }, { text: t(rLang, "b.rewrite"), callback_data: `dmr:${leadId}` }],
+            [{ text: t(rLang, "b.cancel"), callback_data: `dmx:${leadId}` }],
         ],
     };
 }
 
 // "Murojaat yoz" (dm:) / qayta yoz (dmr:) / ruxsat (dma:) / bekor (dmx:)
 export async function handleDraftCallback(cq: TgCallbackQuery): Promise<void> {
+    const rLang = cq.from ? await agentLang(cq.from.id, cq.from.language_code) : "uz";
     const mm = (cq.data || "").match(/^dm([rax]?):(\d+)$/);
     if (!mm) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
     const action = mm[1]; // "" yangi, r qayta yoz, a ruxsat, x bekor
@@ -819,72 +812,85 @@ export async function handleDraftCallback(cq: TgCallbackQuery): Promise<void> {
     const msg = cq.message;
 
     if (action === "a" || action === "x") {
-        await tg("answerCallbackQuery", { callback_query_id: cq.id, text: action === "a" ? "Tasdiqlandi — mijozga yuboring" : "Bekor qilindi" });
+        await tg("answerCallbackQuery", { callback_query_id: cq.id, text: action === "a" ? t(rLang, "draft.approved") : t(rLang, "draft.cancelled") });
         if (msg) await tg("editMessageReplyMarkup", { chat_id: msg.chat.id, message_id: msg.message_id, reply_markup: { inline_keyboard: [] } });
         return;
     }
 
     const lead = await prisma.realtorLead.findUnique({ where: { id: leadId }, select: { listingId: true, buyerId: true } });
-    if (!lead) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Topilmadi" }); return; }
-    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: action === "r" ? "Qayta yozyapman…" : "Yozyapman…" });
+    if (!lead) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: t(rLang, "notfound") }); return; }
+    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: action === "r" ? t(rLang, "draft.rewriting") : t(rLang, "draft.writing") });
     const [l, b] = await Promise.all([
         prisma.realtorListing.findUnique({ where: { id: lead.listingId } }),
         prisma.realtorBuyer.findUnique({ where: { id: lead.buyerId } }),
     ]);
     if (!l || !b) {
-        if (msg) await tg("sendMessage", { chat_id: msg.chat.id, text: "E'lon yoki xaridor topilmadi." });
+        if (msg) await tg("sendMessage", { chat_id: msg.chat.id, text: t(rLang, "notfound") });
         return;
     }
-    const text = draftMessageText(b, await draftOutreach(l, b));
+    const clientLang = cLang(b, null);
+    const text = draftMessageText(rLang, b, await draftOutreach(clientLang, l, b));
     if (action === "r" && msg) {
-        await tg("editMessageText", { chat_id: msg.chat.id, message_id: msg.message_id, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: draftKeyboard(leadId) });
+        await tg("editMessageText", { chat_id: msg.chat.id, message_id: msg.message_id, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: draftKeyboard(rLang, leadId) });
     } else if (msg) {
-        await tg("sendMessage", { chat_id: msg.chat.id, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: draftKeyboard(leadId) });
+        await tg("sendMessage", { chat_id: msg.chat.id, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: draftKeyboard(rLang, leadId) });
     }
 }
 
 // ── Obunachi mijozga e'lon yuborish (rieltor "Mijozga yubor" bosganda) ──
 // Mijozga sotuvchi telefoni/link BERILMAYDI (rieltor brokerligini saqlash) — faqat e'lon tavsifi.
-function buyerListingText(l: RealtorListing): string {
-    const lbits = [priceBit(l)];
-    if (l.rooms != null) lbits.push(`${l.rooms} xona`);
+function buyerListingText(clientLang: Lang, l: RealtorListing): string {
+    const lbits = [priceBit(clientLang, l)];
+    if (l.rooms != null) lbits.push(`${l.rooms} ${t(clientLang, "unit.room")}`);
     if (l.areaM2 != null) lbits.push(`${l.areaM2} m²`);
-    if (l.floor) lbits.push(`${esc(l.floor)} qavat`);
+    if (l.floor) lbits.push(`${esc(l.floor)} ${t(clientLang, "lbl.floor")}`);
     return [
-        "🏘 <b>Sizning talabingizga mos e'lon</b>",
-        `${typeIcon(l.propertyType)} <b>${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}</b>${dealTag(l.dealType)}`,
+        t(clientLang, "bl.title"),
+        `${typeIcon(l.propertyType)} <b>${esc(l.propertyType || t(clientLang, "lbl.prop"))} · ${esc(l.district || "")}</b>${dealTag(clientLang, l.dealType)}`,
         lbits.join(" · "),
         "",
-        "Qiziqsangiz shu yerga <b>\"Ha\"</b> deb yozing — rieltorimiz siz bilan bog'lanadi.",
+        t(clientLang, "bl.cta"),
     ].filter(Boolean).join("\n");
 }
 
 export async function handleBuyerSend(cq: TgCallbackQuery): Promise<void> {
+    const rLang = cq.from ? await agentLang(cq.from.id, cq.from.language_code) : "uz";
     const mm = (cq.data || "").match(/^bs:(\d+)$/);
     if (!mm) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
     const leadId = parseInt(mm[1], 10);
     const lead = await prisma.realtorLead.findUnique({ where: { id: leadId }, select: { listingId: true, buyerId: true, sentToBuyerAt: true } });
-    if (!lead) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Topilmadi" }); return; }
-    if (lead.sentToBuyerAt) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Allaqachon yuborilgan" }); return; }
+    if (!lead) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: t(rLang, "notfound") }); return; }
+    if (lead.sentToBuyerAt) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: t(rLang, "bs.already") }); return; }
     const [l, b] = await Promise.all([
         prisma.realtorListing.findUnique({ where: { id: lead.listingId } }),
         prisma.realtorBuyer.findUnique({ where: { id: lead.buyerId } }),
     ]);
-    if (!l || !b) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "E'lon/mijoz topilmadi" }); return; }
-    if (!b.telegramChatId || b.subPaused) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Mijoz obuna emas" }); return; }
+    if (!l || !b) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: t(rLang, "notfound") }); return; }
+    if (!b.telegramChatId || b.subPaused) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: t(rLang, "bs.nosub") }); return; }
 
-    await tg("sendMessage", { chat_id: b.telegramChatId, text: buyerListingText(l), parse_mode: "HTML", disable_web_page_preview: true });
+    const clientLang = cLang(b, null);
+    await tg("sendMessage", { chat_id: b.telegramChatId, text: buyerListingText(clientLang, l), parse_mode: "HTML", disable_web_page_preview: true });
     if (l.photos && l.photos.length) await tg("sendPhoto", { chat_id: b.telegramChatId, photo: l.photos[0] });
     await prisma.realtorLead.update({ where: { id: leadId }, data: { sentToBuyerAt: new Date() } });
-    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Mijozga yuborildi ✅" });
+    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: t(rLang, "bs.sent") });
 
     const msg = cq.message;
-    if (msg) await tg("editMessageReplyMarkup", { chat_id: msg.chat.id, message_id: msg.message_id, reply_markup: matchCardKeyboard(leadId, { subscriber: true, sent: true }) });
+    if (msg) await tg("editMessageReplyMarkup", { chat_id: msg.chat.id, message_id: msg.message_id, reply_markup: matchCardKeyboard(rLang, leadId, { subscriber: true, sent: true }) });
 }
 
 // Barcha inline tugma bosilishlarini yo'naltiradi (lead holati / murojaat / mijozga yuborish).
 export async function handleBotCallback(cq: TgCallbackQuery): Promise<void> {
     const data = cq.data || "";
+    const lgm = data.match(/^lg:(uz|ru|en)$/);
+    if (lgm && cq.from) {
+        const lang = lgm[1] as Lang;
+        await setAgentLang(cq.from.id, lang);
+        await tg("answerCallbackQuery", { callback_query_id: cq.id, text: t(lang, "lang.changed") });
+        const msg = cq.message;
+        if (msg) await tg("editMessageText", { chat_id: msg.chat.id, message_id: msg.message_id, text: t(lang, "lang.changed"), parse_mode: "HTML" });
+        await applyCommandMenus(cq.from.id, "realtor", lang);
+        return;
+    }
     if (data.startsWith("ld:")) return handleLeadCallback(cq);
     if (data.startsWith("bs:")) return handleBuyerSend(cq);
     if (data.startsWith("dm")) return handleDraftCallback(cq);
@@ -892,12 +898,12 @@ export async function handleBotCallback(cq: TgCallbackQuery): Promise<void> {
 }
 
 // /bitimlar — faol (jarayondagi) bitimlar: bog'lanilgan/ko'rsatuv/kelishilgan.
-export async function buildPipeline(): Promise<string> {
+export async function buildPipeline(lang: Lang = "uz"): Promise<string> {
     const leads = await prisma.realtorLead.findMany({
         where: { status: { in: ["CONTACTED", "VIEWING", "DEAL"] } },
         orderBy: { updatedAt: "desc" }, take: 50,
     });
-    if (!leads.length) return "📋 Faol bitim yo'q. /report dan mos juftlik tanlab, tugma bilan belgilang.";
+    if (!leads.length) return t(lang, "pipe.none");
     const lids = [...new Set(leads.map((l) => l.listingId))];
     const bids = [...new Set(leads.map((l) => l.buyerId))];
     const [ls, bs] = await Promise.all([
@@ -906,15 +912,16 @@ export async function buildPipeline(): Promise<string> {
     ]);
     const lmap = new Map(ls.map((x) => [x.id, x]));
     const bmap = new Map(bs.map((x) => [x.id, x]));
+    const anon = t(lang, "lbl.anon.buyer");
     const rows = leads.map((L, i) => {
         const l = lmap.get(L.listingId);
         const b = bmap.get(L.buyerId);
-        const li = l ? `${l.propertyType || "mulk"} · ${l.district || ""}${l.dealType === "RENT" ? " 🔑" : ""} · ${money(l.price, l.currency)}${l.dealType === "RENT" ? "/oy" : ""}` : "e'lon o'chirilgan";
+        const li = l ? `${l.propertyType || t(lang, "lbl.prop")} · ${l.district || ""}${l.dealType === "RENT" ? " 🔑" : ""} · ${money(l.price, l.currency)}${l.dealType === "RENT" ? t(lang, "unit.month") : ""}` : t(lang, "notfound");
         const bphone = b?.phone ? ` 📞 <code>${esc(b.phone)}</code>` : "";
-        const bi = b ? (b.name || "xaridor") : "xaridor";
-        return `${i + 1}. ${STATUS_LABEL[L.status]} — ${esc(li)} ↔ ${esc(bi)}${bphone}`;
+        const bi = b ? (b.name || anon) : anon;
+        return `${i + 1}. ${stLabel(lang, L.status)} — ${esc(li)} ↔ ${esc(bi)}${bphone}`;
     }).join("\n");
-    return `📋 <b>Faol bitimlar: ${leads.length}</b>\n${rows}`;
+    return `${t(lang, "pipe.title", { n: leads.length })}\n${rows}`;
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -924,88 +931,85 @@ export async function buildPipeline(): Promise<string> {
 // requestedAt != null = obuna tugagan belgisi. Mos e'lon chiqsa rieltor kartada "Mijozga yubor".
 // ══════════════════════════════════════════════════════════════════
 
-const SUB_WELCOME =
-    "🏘 <b>Uy qidiryapsizmi?</b>\n" +
-    "Bir necha savolga javob bering — talabingizga mos e'lon chiqqanda rieltorimiz sizga yuboradi.\n\n" +
-    "Qanday mulk kerak?";
+// Mulk tur kalitlari (tugma matni i18n: t(lang, "t." + key))
+const SUB_TYPE_KEYS = ["kvartira", "uy", "tijorat", "yer"] as const;
 
-const SUB_TYPES: [string, string][] = [["kvartira", "🏢 Kvartira"], ["uy", "🏠 Uy/Hovli"], ["tijorat", "🏬 Tijorat"], ["yer", "🏞 Yer"]];
-const SUB_DISTRICTS: string[] = [
-    "Chilonzor", "Yunusobod", "Mirzo Ulug'bek", "Yashnobod", "Sergeli", "Yakkasaroy",
-    "Shayxontohur", "Olmazor", "Uchtepa", "Bektemir", "Mirobod", "Yangihayot", "Toshkent viloyati",
-];
-// byudjet oraliqlari: "<valyuta>:<deal>" → [label, min, max] (max=0 → yuqori chegara yo'q)
-const SUB_BUDGETS: Record<string, [string, number, number][]> = {
-    "so'm:SALE": [["500 mln gacha", 0, 500_000_000], ["500–900 mln", 500_000_000, 900_000_000], ["900 mln–1.5 mlrd", 900_000_000, 1_500_000_000], ["1.5 mlrd dan ortiq", 1_500_000_000, 0]],
-    "so'm:RENT": [["3 mln gacha", 0, 3_000_000], ["3–5 mln", 3_000_000, 5_000_000], ["5–8 mln", 5_000_000, 8_000_000], ["8 mln dan ortiq", 8_000_000, 0]],
-    "y.e:SALE": [["40 ming gacha", 0, 40_000], ["40–70 ming", 40_000, 70_000], ["70–120 ming", 70_000, 120_000], ["120 ming dan ortiq", 120_000, 0]],
-    "y.e:RENT": [["300 gacha", 0, 300], ["300–500", 300, 500], ["500–800", 500, 800], ["800 dan ortiq", 800, 0]],
-};
+// Mijoz tili: RealtorBuyer.lang yoki Telegram language_code'dan
+function cLang(rec: { lang?: string | null } | null | undefined, code?: string | null): Lang {
+    return rec?.lang ? asLang(rec.lang) : pickLang(code);
+}
 
 type Kb = { inline_keyboard: { text: string; callback_data: string }[][] };
 function kb(rows: { text: string; callback_data: string }[][]): Kb { return { inline_keyboard: rows }; }
 
-function subTypeKb(): Kb {
-    const rows = SUB_TYPES.map(([k, t]) => [{ text: t, callback_data: `sub:typ:${k}` }]);
-    rows.push([{ text: "Farqi yo'q", callback_data: "sub:typ:any" }]);
+// Til tanlash klaviaturasi (mijoz ham rieltor ham ishlatadi: lg:<lang>)
+export function langKeyboard(): Kb {
+    return kb(LANGS.map((l) => [{ text: langLabel(l), callback_data: `lg:${l}` }]));
+}
+
+function subTypeKb(lang: Lang): Kb {
+    const rows = SUB_TYPE_KEYS.map((k) => [{ text: t(lang, "t." + k), callback_data: `sub:typ:${k}` }]);
+    rows.push([{ text: t(lang, "any"), callback_data: "sub:typ:any" }]);
     return kb(rows);
 }
-function subDealKb(): Kb {
-    return kb([[{ text: "🏷 Sotib olaman", callback_data: "sub:deal:SALE" }, { text: "🔑 Ijaraga olaman", callback_data: "sub:deal:RENT" }]]);
+function subDealKb(lang: Lang): Kb {
+    return kb([[{ text: t(lang, "deal.buy"), callback_data: "sub:deal:SALE" }, { text: t(lang, "deal.rent"), callback_data: "sub:deal:RENT" }]]);
 }
-function subCurKb(): Kb {
-    return kb([[{ text: "so'm", callback_data: "sub:cur:som" }, { text: "y.e ($)", callback_data: "sub:cur:ye" }]]);
+function subCurKb(lang: Lang): Kb {
+    return kb([[{ text: t(lang, "cur.som"), callback_data: "sub:cur:som" }, { text: t(lang, "cur.ye"), callback_data: "sub:cur:ye" }]]);
 }
-function subDistrictKb(): Kb {
+function subDistrictKb(lang: Lang): Kb {
     const rows: { text: string; callback_data: string }[][] = [];
-    for (let i = 0; i < SUB_DISTRICTS.length; i += 2) {
-        rows.push(SUB_DISTRICTS.slice(i, i + 2).map((d, j) => ({ text: d, callback_data: `sub:dist:${i + j}` })));
+    for (let i = 0; i < DISTRICTS.length; i += 2) {
+        rows.push(DISTRICTS.slice(i, i + 2).map((d, j) => ({ text: d, callback_data: `sub:dist:${i + j}` })));
     }
-    rows.push([{ text: "Farqi yo'q", callback_data: "sub:dist:any" }]);
+    rows.push([{ text: t(lang, "any"), callback_data: "sub:dist:any" }]);
     return kb(rows);
 }
-function subBudgetKb(currency: string, deal: string): Kb {
-    const list = SUB_BUDGETS[`${currency}:${deal}`] || SUB_BUDGETS["so'm:SALE"];
-    const rows = list.map((r, i) => [{ text: r[0], callback_data: `sub:bud:${i}` }]);
-    rows.push([{ text: "Farqi yo'q", callback_data: "sub:bud:any" }]);
+function subBudgetKb(lang: Lang, currency: string, deal: string): Kb {
+    const cur = currency === "y.e" ? "y.e" : "so'm";
+    const list = BUDGET_RANGES[`${cur}:${deal}`] || BUDGET_RANGES["so'm:SALE"];
+    const rows = list.map((r, i) => [{ text: budgetLabel(lang, cur, r[0], r[1]), callback_data: `sub:bud:${i}` }]);
+    rows.push([{ text: t(lang, "any"), callback_data: "sub:bud:any" }]);
     return kb(rows);
 }
-function subRoomsKb(): Kb {
+function subRoomsKb(lang: Lang): Kb {
     return kb([
         [{ text: "1", callback_data: "sub:room:1" }, { text: "2", callback_data: "sub:room:2" }, { text: "3", callback_data: "sub:room:3" }, { text: "4+", callback_data: "sub:room:4" }],
-        [{ text: "Farqi yo'q", callback_data: "sub:room:any" }],
+        [{ text: t(lang, "any"), callback_data: "sub:room:any" }],
     ]);
 }
-function subSummaryText(b: RealtorBuyer): string {
-    const deal = b.dealType === "RENT" ? "ijaraga olaman" : "sotib olaman";
-    const cur = b.currency || "so'm";
+function subSummaryText(b: RealtorBuyer, lang: Lang): string {
+    const deal = b.dealType === "RENT" ? t(lang, "val.rent") : t(lang, "val.buy");
+    const cur = b.currency === "y.e" ? "y.e" : "so'm";
     const budget = (b.budgetMin != null || b.budgetMax != null)
-        ? `${money(b.budgetMin ?? 0, cur)}–${b.budgetMax ? money(b.budgetMax, cur) : "…"}`
-        : "farqi yo'q";
+        ? budgetLabel(lang, cur, b.budgetMin ?? 0, b.budgetMax ?? 0)
+        : t(lang, "any");
+    const typeLabel = b.propertyType ? t(lang, "t." + b.propertyType) : t(lang, "any");
     return [
-        "✅ <b>Obuna tayyor!</b> Talabingizga mos yangi e'lon chiqsa — rieltorimiz sizga yuboradi.",
+        t(lang, "sub.summary.title"),
         "",
-        `Mulk turi: <b>${esc(b.propertyType || "farqi yo'q")}</b>`,
-        `Maqsad: <b>${deal}</b>`,
-        `Tuman: <b>${esc(b.district || "farqi yo'q")}</b>`,
-        `Byudjet: <b>${budget}</b>`,
-        `Xona: <b>${b.rooms != null ? b.rooms + (b.rooms >= 4 ? "+" : "") : "farqi yo'q"}</b>`,
+        `${t(lang, "f.type")}: <b>${esc(typeLabel)}</b>`,
+        `${t(lang, "f.deal")}: <b>${deal}</b>`,
+        `${t(lang, "f.district")}: <b>${esc(b.district || t(lang, "any"))}</b>`,
+        `${t(lang, "f.budget")}: <b>${budget}</b>`,
+        `${t(lang, "f.rooms")}: <b>${b.rooms != null ? b.rooms + (b.rooms >= 4 ? "+" : "") : t(lang, "any")}</b>`,
     ].join("\n");
 }
-function subSummaryKb(paused: boolean): Kb {
+function subSummaryKb(lang: Lang, paused: boolean): Kb {
     return kb([
-        [{ text: "✏️ O'zgartirish", callback_data: "sub:edit" }],
-        [{ text: paused ? "🔔 Davom ettirish" : "🔕 To'xtatish", callback_data: paused ? "sub:resume" : "sub:stop" }],
+        [{ text: t(lang, "btn.edit"), callback_data: "sub:edit" }],
+        [{ text: paused ? t(lang, "btn.resume") : t(lang, "btn.stop"), callback_data: paused ? "sub:resume" : "sub:stop" }],
     ]);
 }
 
 function subFind(chatId: number | string) {
     return prisma.realtorBuyer.findUnique({ where: { telegramChatId: String(chatId) } });
 }
-async function subEnsure(chatId: number | string, name: string | null) {
+async function subEnsure(chatId: number | string, name: string | null, lang?: Lang) {
     await prisma.realtorBuyer.upsert({
         where: { telegramChatId: String(chatId) },
-        create: { telegramChatId: String(chatId), name: name || undefined, currency: "so'm" },
+        create: { telegramChatId: String(chatId), name: name || undefined, currency: "so'm", lang: lang || "uz" },
         update: name ? { name } : {},
     });
 }
@@ -1013,74 +1017,243 @@ function subSet(chatId: number | string, data: Prisma.RealtorBuyerUpdateInput) {
     return prisma.realtorBuyer.update({ where: { telegramChatId: String(chatId) }, data });
 }
 
-async function subStart(chatId: number | string, name: string | null): Promise<void> {
-    const existing = await subFind(chatId);
-    if (existing?.requestedAt) {
-        await tg("sendMessage", { chat_id: chatId, text: subSummaryText(existing), parse_mode: "HTML", reply_markup: subSummaryKb(existing.subPaused) });
-        return;
+// Mijoz /start — tanishtiruv (erkin yozish yoki /qidirish tugmalar bilan)
+async function clientWelcome(chatId: number | string, lang: Lang): Promise<void> {
+    await sendMessage(chatId, t(lang, "c.welcome"));
+}
+// Tugmali qidiruv oqimini boshlaydi (/qidirish, sub:edit, AI zaxira)
+async function subFlowStart(chatId: number | string, name: string | null, lang: Lang): Promise<void> {
+    await subEnsure(chatId, name, lang);
+    await subSet(chatId, { requestedAt: null });
+    await tg("sendMessage", { chat_id: chatId, text: t(lang, "sub.q.type"), parse_mode: "HTML", reply_markup: subTypeKb(lang) });
+}
+// /obunam — joriy so'rovni ko'rsatish/boshqarish
+async function showSubscription(chatId: number | string, lang: Lang): Promise<void> {
+    const s = await subFind(chatId);
+    if (s?.requestedAt) {
+        await tg("sendMessage", { chat_id: chatId, text: subSummaryText(s, lang), parse_mode: "HTML", reply_markup: subSummaryKb(lang, s.subPaused) });
+    } else {
+        await sendMessage(chatId, t(lang, "sub.none"));
     }
-    await subEnsure(chatId, name);
-    await tg("sendMessage", { chat_id: chatId, text: SUB_WELCOME, parse_mode: "HTML", reply_markup: subTypeKb() });
 }
 
-// Rieltorlarga mijoz xabarini yetkazish (bir yo'nalishli relay).
-async function relayToRealtors(chatId: number | string, who: string, username: string | null, text: string): Promise<void> {
+// Barcha rieltor chat id'lari (env doimiy + DB active) — hisobot/relay shularga boradi.
+export async function realtorChatIds(): Promise<string[]> {
+    const ids = new Set(allowedIds());
+    try {
+        const agents = await prisma.realtorAgent.findMany({ where: { active: true }, select: { telegramId: true } });
+        for (const a of agents) ids.add(a.telegramId);
+    } catch { /* DB yo'q → env */ }
+    return [...ids];
+}
+
+// Rieltorlarga mijoz xabarini yetkazish (bir yo'nalishli relay). Sarlavha — har rieltor tilida,
+// tasdiq — mijoz tilida.
+async function relayToRealtors(chatId: number | string, who: string, username: string | null, text: string, lang: Lang): Promise<void> {
     const uname = username ? ` @${esc(username)}` : "";
-    const body = `📩 <b>Mijoz xabari</b> — ${esc(who)}${uname}\n<code>id ${chatId}</code>\n\n${esc(text)}`;
-    for (const id of allowedIds()) await tg("sendMessage", { chat_id: id, text: body, parse_mode: "HTML" });
-    await tg("sendMessage", { chat_id: chatId, text: "✅ Xabaringiz rieltorga yetkazildi. Tez orada bog'lanishadi." });
+    for (const id of await realtorChatIds()) {
+        const rl = await agentLang(id);
+        const body = `${t(rl, "relay.hdr")} — ${esc(who)}${uname}\n<code>id ${chatId}</code>\n\n${esc(text)}`;
+        await tg("sendMessage", { chat_id: id, text: body, parse_mode: "HTML" });
+    }
+    await tg("sendMessage", { chat_id: chatId, text: t(lang, "relay.ok") });
+}
+
+// ── AI erkin-matn intake (Wave C) ──
+// Mijoz erkin yozadi: buyer = mulk QIDIRYAPTI, seller = mulk TAKLIF qilyapti. AI bitta chaqiruvda
+// maydonlarni ajratadi + rolni aniqlaydi + yetmaganini (ayniqsa narx) so'raydi. Holat RealtorIntake'da.
+const INTAKE_MAX_TURNS = 6;
+type IntakeFields = {
+    propertyType?: string | null; dealType?: "SALE" | "RENT" | null; district?: string | null;
+    rooms?: number | null; areaMin?: number | null; areaMax?: number | null;
+    price?: number | null; budgetMin?: number | null; budgetMax?: number | null;
+    currency?: "so'm" | "y.e" | null; phone?: string | null; note?: string | null;
+};
+type IntakeAI = { role: "buyer" | "seller" | "other"; fields: IntakeFields; ready: boolean; ask?: string | null };
+
+function hasPrice(role: "buyer" | "seller", f: IntakeFields): boolean {
+    return role === "seller" ? f.price != null && f.price > 0 : (f.budgetMin != null || f.budgetMax != null);
+}
+function mergeFields(a: IntakeFields, b: IntakeFields): IntakeFields {
+    const out: Record<string, unknown> = { ...a };
+    for (const [k, v] of Object.entries(b)) {
+        if (v !== null && v !== undefined && v !== "") out[k] = v;
+    }
+    return out as IntakeFields;
+}
+
+async function aiIntake(lang: Lang, priorRole: string | null, prior: IntakeFields, message: string): Promise<IntakeAI | null> {
+    const langName = lang === "ru" ? "на русском языке" : lang === "en" ? "in English" : "o'zbek tilida";
+    const prompt =
+        "Sen ko'chmas mulk rieltori botining intake yordamchisisan. Mijoz erkin matn yozadi. " +
+        "ROL: buyer = mulk QIDIRAYOTGAN (sotib olmoqchi/ijaraga olmoqchi); seller = mulkni TAKLIF qilayotgan (sotmoqchi/ijaraga bermoqchi); other = tushunarsiz/salom. " +
+        "Aniq JSON qaytar: {\"role\":\"buyer|seller|other\",\"fields\":{\"propertyType\":\"kvartira|uy|tijorat|yer yoki null\",\"dealType\":\"SALE|RENT|null\",\"district\":\"tuman nomi yoki null\",\"rooms\":son|null,\"areaMin\":son|null,\"areaMax\":son|null,\"price\":son|null,\"budgetMin\":son|null,\"budgetMax\":son|null,\"currency\":\"so'm|y.e|null\",\"phone\":\"raqam yoki null\",\"note\":\"qisqa izoh yoki null\"},\"ready\":true|false,\"ask\":\"...\"}. " +
+        "price = seller narxi; budgetMin/budgetMax = buyer byudjeti. Narxni TO'LIQ songa aylantir (500 mln=500000000, 1.2 mlrd=1200000000, 40 ming $=40000). Dollar/$/y.e → currency=\"y.e\", aks holda \"so'm\". " +
+        "deal: sotish/sotib olish=SALE, ijara/arenda=RENT. " +
+        "AVVALGI_MALUMOT ni yangisi bilan BIRLASHTIR (eski qiymatni yo'qotma; faqat yangisi kelsa yangila). " +
+        "ready=true FAQAT: rol aniq (buyer yoki seller) VA kamida narx/byudjet bor VA (propertyType yoki district bor). " +
+        "ready=false bo'lsa 'ask' ga mijozga " + langName + " QISQA (1 jumla) savol yoz — eng muhim yetishmayotganini so'ra (avvalo narx/byudjet). ready=true bo'lsa ask=null. " +
+        "Faqat JSON, boshqa matn yo'q.\n\n" +
+        `AVVALGI_ROL: ${priorRole || "null"}\nAVVALGI_MALUMOT: ${JSON.stringify(prior)}\n\nMIJOZ_XABARI: ${message}`;
+    return aiJSON<IntakeAI>(prompt, { temperature: 0.2 }).catch(() => null);
+}
+
+async function materializeBuyer(chatId: number | string, lang: Lang, name: string | null, f: IntakeFields): Promise<void> {
+    const common = {
+        propertyType: f.propertyType ?? undefined, district: f.district ?? undefined, rooms: f.rooms ?? undefined,
+        areaMin: f.areaMin ?? undefined, areaMax: f.areaMax ?? undefined,
+        budgetMin: f.budgetMin ?? undefined, budgetMax: f.budgetMax ?? undefined,
+        phone: f.phone ?? undefined, note: f.note ?? undefined,
+    };
+    await prisma.realtorBuyer.upsert({
+        where: { telegramChatId: String(chatId) },
+        create: { telegramChatId: String(chatId), name: name || undefined, lang, requestedAt: new Date(), dealType: f.dealType ?? "SALE", currency: f.currency ?? "so'm", ...common },
+        update: { name: name || undefined, lang, requestedAt: new Date(), subPaused: false, ...(f.dealType ? { dealType: f.dealType } : {}), ...(f.currency ? { currency: f.currency } : {}), ...common },
+    });
+}
+async function materializeSeller(chatId: number | string, name: string | null, f: IntakeFields): Promise<void> {
+    await prisma.realtorListing.create({
+        data: {
+            ownerChatId: String(chatId), dealType: f.dealType ?? "SALE",
+            propertyType: f.propertyType ?? undefined, district: f.district ?? undefined,
+            rooms: f.rooms ?? undefined, areaM2: f.areaMax ?? f.areaMin ?? undefined,
+            price: f.price ?? undefined, currency: f.currency ?? "so'm",
+            description: f.note ?? undefined, sellerName: name ?? undefined,
+            phone: f.phone ?? undefined, postedBy: "client", listedAt: new Date(),
+        },
+    });
+    // Rieltorlarga xabar — har biri o'z tilida.
+    for (const rid of await realtorChatIds()) {
+        const rl = await agentLang(rid);
+        const line = listingLine(rl, { propertyType: f.propertyType ?? null, district: f.district ?? null, rooms: f.rooms ?? null, areaM2: f.areaMax ?? f.areaMin ?? null, floor: null, price: f.price ?? null, currency: f.currency ?? "so'm", dealType: f.dealType ?? "SALE" });
+        const phone = f.phone ? `\n📞 <code>${esc(f.phone)}</code>` : "";
+        await tg("sendMessage", { chat_id: rid, text: t(rl, "intake.seller.notify", { line, phone, id: chatId }), parse_mode: "HTML" });
+    }
+}
+
+// Mijoz erkin matni → AI intake. AI yo'q/tushunarsiz bo'lsa: obunachi → relay, aks holda tugmalar.
+async function handleClientText(
+    chatId: number | string, lang: Lang, name: string | null, username: string | null,
+    text: string, rec: RealtorBuyer | null,
+): Promise<void> {
+    const relayOrButtons = async () => {
+        if (rec?.requestedAt) await relayToRealtors(chatId, name || rec.name || "Mijoz", username, text, lang);
+        else await subFlowStart(chatId, name, lang);
+    };
+    if (!aiAvailable()) { await relayOrButtons(); return; }
+
+    const intake = await prisma.realtorIntake.findUnique({ where: { telegramChatId: String(chatId) } }).catch(() => null);
+    const prior = (intake?.data as unknown as IntakeFields) || {};
+    const res = await aiIntake(lang, intake?.role ?? null, prior, text);
+    if (!res) { await relayOrButtons(); return; }
+
+    const role: "buyer" | "seller" | null =
+        res.role === "buyer" || res.role === "seller" ? res.role
+            : (intake?.role === "buyer" || intake?.role === "seller" ? intake.role : null);
+    if (!role) {
+        // Tushunarsiz va avvalgi sessiya yo'q: obunachi → relay, aks holda tanishtiruv.
+        if (rec?.requestedAt) await relayToRealtors(chatId, name || rec.name || "Mijoz", username, text, lang);
+        else await clientWelcome(chatId, lang);
+        return;
+    }
+
+    const merged = mergeFields(prior, res.fields || {});
+    const priced = hasPrice(role, merged);
+    if (res.ready && priced) {
+        if (role === "buyer") { await materializeBuyer(chatId, lang, name, merged); await sendMessage(chatId, t(lang, "intake.saved.buyer")); }
+        else { await materializeSeller(chatId, name, merged); await sendMessage(chatId, t(lang, "intake.saved.seller")); }
+        await prisma.realtorIntake.delete({ where: { telegramChatId: String(chatId) } }).catch(() => { });
+        return;
+    }
+
+    const turns = (intake?.turns ?? 0) + 1;
+    if (turns > INTAKE_MAX_TURNS) {
+        await prisma.realtorIntake.delete({ where: { telegramChatId: String(chatId) } }).catch(() => { });
+        await subFlowStart(chatId, name, lang);
+        return;
+    }
+    await prisma.realtorIntake.upsert({
+        where: { telegramChatId: String(chatId) },
+        create: { telegramChatId: String(chatId), role, data: merged as unknown as Prisma.InputJsonValue, lang, name: name || undefined, username: username || undefined, turns },
+        update: { role, data: merged as unknown as Prisma.InputJsonValue, lang, name: name || undefined, username: username || undefined, turns },
+    });
+    await sendMessage(chatId, !priced ? t(lang, "intake.need.price") : (res.ask || t(lang, "intake.need.price")));
 }
 
 export async function handleSubscriberMessage(
-    msg: { text?: string; from?: { id: number; first_name?: string; username?: string } },
+    msg: { text?: string; from?: { id: number; first_name?: string; username?: string; language_code?: string } },
     chatId: number,
 ): Promise<void> {
     const text = (msg.text || "").trim();
     const name = msg.from?.first_name || null;
-    if (text === "/start" || text === "/help") { await subStart(chatId, name); return; }
-    if (text === "/myid") { await sendMessage(chatId, `Sizning Telegram ID: <code>${msg.from?.id ?? chatId}</code>`); return; }
+    const code = msg.from?.language_code;
+    const rec = await subFind(chatId);
+    const lang = cLang(rec, code);
+
+    if (text === "/til" || text === "/language" || text === "/язык") {
+        await subEnsure(chatId, name, lang);
+        await tg("sendMessage", { chat_id: chatId, text: t(lang, "lang.ask"), reply_markup: langKeyboard() });
+        return;
+    }
+    if (text === "/start" || text === "/help") { await subEnsure(chatId, name, lang); await applyCommandMenus(chatId, "client", lang); await clientWelcome(chatId, lang); return; }
+    if (text === "/yordam" || text === "/manual" || text === "/qollanma") { await sendMessage(chatId, clientManual(lang)); return; }
+    if (text === "/qidirish") { await subFlowStart(chatId, name, lang); return; }
+    if (text === "/obunam") { await showSubscription(chatId, lang); return; }
+    if (text === "/myid") { await sendMessage(chatId, t(lang, "myid", { id: msg.from?.id ?? chatId })); return; }
     if (text === "/stop" || text === "/resume") {
-        const sub = await subFind(chatId);
-        if (!sub) { await subStart(chatId, name); return; }
+        if (!rec?.requestedAt) { await showSubscription(chatId, lang); return; }
         const paused = text === "/stop";
         await subSet(chatId, { subPaused: paused });
-        await sendMessage(chatId, paused ? "🔕 Obuna to'xtatildi. /resume bilan qayta yoqasiz." : "🔔 Obuna davom etmoqda.");
+        await sendMessage(chatId, paused ? t(lang, "sub.stopped.msg") : t(lang, "sub.resumed.msg"));
         return;
     }
     if (!text) return;
-    const sub = await subFind(chatId);
-    if (!sub) { await subStart(chatId, name); return; }       // hali obuna bo'lmagan → boshlaymiz
-    await relayToRealtors(chatId, name || sub.name || "Mijoz", msg.from?.username || null, text);
+    if (text.startsWith("/")) { await subEnsure(chatId, name, lang); await clientWelcome(chatId, lang); return; } // noma'lum buyruq
+    await handleClientText(chatId, lang, name, msg.from?.username || null, text, rec);
 }
 
 export async function handleSubscriberCallback(cq: TgCallbackQuery): Promise<void> {
     const data = cq.data || "";
     const msg = cq.message;
-    if (!msg || !data.startsWith("sub:")) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
+    if (!msg) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
     const chatId = msg.chat.id;
-    await subEnsure(chatId, cq.from?.first_name || null);
+    await subEnsure(chatId, cq.from?.first_name || null, pickLang(cq.from?.language_code));
+    const rec0 = await subFind(chatId);
+    let lang = cLang(rec0, cq.from?.language_code);
     const edit = (text: string, reply_markup: Kb) =>
         tg("editMessageText", { chat_id: chatId, message_id: msg.message_id, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup });
-    const ack = (t?: string) => tg("answerCallbackQuery", { callback_query_id: cq.id, ...(t ? { text: t } : {}) });
+    const ack = (txt?: string) => tg("answerCallbackQuery", { callback_query_id: cq.id, ...(txt ? { text: txt } : {}) });
 
     let mm: RegExpMatchArray | null;
+    // Til tanlash (lg:<lang>) — mijoz
+    if ((mm = data.match(/^lg:(uz|ru|en)$/))) {
+        lang = asLang(mm[1]);
+        await subSet(chatId, { lang });
+        await applyCommandMenus(chatId, "client", lang);
+        await ack(t(lang, "lang.changed"));
+        await edit(t(lang, "lang.changed"), kb([]));
+        await clientWelcome(chatId, lang);
+        return;
+    }
+    if (!data.startsWith("sub:")) { await ack(); return; }
+
     if ((mm = data.match(/^sub:typ:(\w+)$/))) {
         await subSet(chatId, { propertyType: mm[1] === "any" ? null : mm[1] });
-        await ack(); await edit("Sotib olmoqchimisiz yoki ijaraga?", subDealKb()); return;
+        await ack(); await edit(t(lang, "sub.q.deal"), subDealKb(lang)); return;
     }
     if ((mm = data.match(/^sub:deal:(SALE|RENT)$/))) {
         await subSet(chatId, { dealType: mm[1] });
-        await ack(); await edit("Valyuta qaysi?", subCurKb()); return;
+        await ack(); await edit(t(lang, "sub.q.cur"), subCurKb(lang)); return;
     }
     if ((mm = data.match(/^sub:cur:(som|ye)$/))) {
         await subSet(chatId, { currency: mm[1] === "ye" ? "y.e" : "so'm" });
-        await ack(); await edit("Qaysi tuman?", subDistrictKb()); return;
+        await ack(); await edit(t(lang, "sub.q.district"), subDistrictKb(lang)); return;
     }
     if ((mm = data.match(/^sub:dist:(\d+|any)$/))) {
-        await subSet(chatId, { district: mm[1] === "any" ? null : (SUB_DISTRICTS[parseInt(mm[1], 10)] || null) });
+        await subSet(chatId, { district: mm[1] === "any" ? null : (DISTRICTS[parseInt(mm[1], 10)] || null) });
         await ack();
         const s = await subFind(chatId);
-        await edit("Byudjetingiz qancha?", subBudgetKb(s?.currency || "so'm", s?.dealType || "SALE"));
+        await edit(t(lang, "sub.q.budget"), subBudgetKb(lang, s?.currency || "so'm", s?.dealType || "SALE"));
         return;
     }
     if ((mm = data.match(/^sub:bud:(\d+|any)$/))) {
@@ -1088,28 +1261,29 @@ export async function handleSubscriberCallback(cq: TgCallbackQuery): Promise<voi
             await subSet(chatId, { budgetMin: null, budgetMax: null });
         } else {
             const s = await subFind(chatId);
-            const r = (SUB_BUDGETS[`${s?.currency || "so'm"}:${s?.dealType || "SALE"}`] || [])[parseInt(mm[1], 10)];
-            if (r) await subSet(chatId, { budgetMin: r[1] || null, budgetMax: r[2] || null });
+            const cur = s?.currency === "y.e" ? "y.e" : "so'm";
+            const r = (BUDGET_RANGES[`${cur}:${s?.dealType || "SALE"}`] || [])[parseInt(mm[1], 10)];
+            if (r) await subSet(chatId, { budgetMin: r[0] || null, budgetMax: r[1] || null });
         }
-        await ack(); await edit("Necha xonali?", subRoomsKb()); return;
+        await ack(); await edit(t(lang, "sub.q.rooms"), subRoomsKb(lang)); return;
     }
     if ((mm = data.match(/^sub:room:(\d+|any)$/))) {
         await subSet(chatId, { rooms: mm[1] === "any" ? null : parseInt(mm[1], 10), requestedAt: new Date() });
-        await ack("Obuna tayyor ✅");
+        await ack(t(lang, "sub.ready.toast"));
         const s = await subFind(chatId);
-        if (s) await edit(subSummaryText(s), subSummaryKb(s.subPaused));
+        if (s) await edit(subSummaryText(s, lang), subSummaryKb(lang, s.subPaused));
         return;
     }
     if (data === "sub:edit") {
         await subSet(chatId, { requestedAt: null });
-        await ack(); await edit(SUB_WELCOME, subTypeKb()); return;
+        await ack(); await edit(t(lang, "sub.q.type"), subTypeKb(lang)); return;
     }
     if (data === "sub:stop" || data === "sub:resume") {
         const paused = data === "sub:stop";
         await subSet(chatId, { subPaused: paused });
-        await ack(paused ? "To'xtatildi" : "Davom ettirildi");
+        await ack(paused ? t(lang, "sub.stopped.toast") : t(lang, "sub.resumed.toast"));
         const s = await subFind(chatId);
-        if (s) await edit(paused ? subSummaryText(s) + "\n\n🔕 <i>Obuna to'xtatilgan.</i>" : subSummaryText(s), subSummaryKb(paused));
+        if (s) await edit(paused ? subSummaryText(s, lang) + "\n\n" + t(lang, "sub.stopped.note") : subSummaryText(s, lang), subSummaryKb(lang, paused));
         return;
     }
     await ack();

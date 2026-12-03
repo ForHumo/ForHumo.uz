@@ -5088,3 +5088,19 @@ model RealtorAgent {
   @@index([active])
 }
 
+// AI erkin-matn intake sessiyasi — mijoz "uy kerak" (buyer) yoki "uy bor, sotaman/ijaraga" (seller)
+// deb erkin yozganda AI maydonlarni yig'adi. Tugaganda RealtorBuyer (buyer) yoki RealtorListing
+// (seller, ownerChatId bilan) ga ko'chiriladi va bu yozuv o'chiriladi. Bitta chatda bitta sessiya.
+model RealtorIntake {
+  id             String   @id @default(cuid())
+  telegramChatId String   @unique
+  role           String                        // buyer | seller
+  data           Json     @default("{}")        // yig'ilgan maydonlar (propertyType/dealType/district/rooms/price/budget/currency/area/phone/note)
+  lang           String   @default("uz")
+  name           String?
+  username       String?
+  turns          Int      @default(0)          // AI chaqiruvlar soni (cheksiz suhbatning oldini olish)
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+}
+

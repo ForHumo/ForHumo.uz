@@ -8,7 +8,8 @@ import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { scrapeNewPartials, scrapeBuyers, enrichMany, pruneOldListings, pruneOldBuyers } from "@/lib/realtor-scrape";
 import { prelimCandidates, findMatches } from "@/lib/realtor-match";
-import { allowedIds, sendMatchCards } from "@/lib/realtor-bot";
+import { realtorChatIds, agentLang, sendMatchCards } from "@/lib/realtor-bot";
+import { t } from "@/lib/realtor-i18n";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -94,11 +95,13 @@ export async function GET(req: Request) {
         if (enrichedRecs.length) {
             const matches = findMatches(enrichedRecs, buyers, 200);
             if (matches.length) {
-                const ids = allowedIds();
-                const today = new Date().toLocaleDateString("uz-UZ");
+                const ids = await realtorChatIds();
                 for (const id of ids) {
+                    const lang = await agentLang(id);
+                    const today = new Date().toLocaleDateString(lang === "ru" ? "ru-RU" : lang === "en" ? "en-US" : "uz-UZ");
                     await sendMatchCards(id, matches, {
-                        header: `🆕 <b>Yangi mos e'lonlar — ${today}</b>`,
+                        lang,
+                        header: t(lang, "r.new.header", { now: today }),
                         max: 12, silentIfEmpty: true,
                     });
                 }
