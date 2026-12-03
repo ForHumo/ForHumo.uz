@@ -18,6 +18,109 @@ export function isAllowed(id: number | string): boolean {
     return allowedIds().includes(String(id));
 }
 
+// ── Rollar: admin > rieltor > mijoz. Rieltorlar DINAMIK (DB) + env fallback. ──
+// Super-admin: REALTOR_BOT_ADMIN_IDS; bo'lmasa hozirgi oq ro'yxat (ALLOWED_IDS) admin bo'ladi
+// (xizmat darhol ishlashi uchun). Faqat o'zingiz admin bo'lishingiz uchun Vercel env'ga
+// REALTOR_BOT_ADMIN_IDS=<sizning_id> qo'ying.
+export type Role = "admin" | "realtor" | "client";
+export function adminIds(): string[] {
+    const a = (process.env.REALTOR_BOT_ADMIN_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
+    return a.length ? a : allowedIds();
+}
+export async function resolveRole(id: number | string): Promise<Role> {
+    const sid = String(id);
+    if (adminIds().includes(sid)) return "admin";
+    let agent: { active: boolean; role: string } | null = null;
+    try { agent = await prisma.realtorAgent.findUnique({ where: { telegramId: sid }, select: { active: true, role: true } }); } catch { /* DB yo'q → env fallback */ }
+    if (agent?.active && agent.role === "admin") return "admin";
+    if (allowedIds().includes(sid)) return "realtor";
+    if (agent?.active) return "realtor";
+    return "client";
+}
+export async function isRealtor(id: number | string): Promise<boolean> {
+    const r = await resolveRole(id);
+    return r === "admin" || r === "realtor";
+}
+
+// Telegramdan foydalanuvchi ism/username'ni oladi (rieltor qo'shganda zaxira nom uchun).
+async function fetchTgName(id: string): Promise<{ name: string | null; username: string | null }> {
+    const r = await tg("getChat", { chat_id: id }) as { ok?: boolean; result?: { first_name?: string; last_name?: string; username?: string } } | null;
+    const u = r?.result;
+    if (!u) return { name: null, username: null };
+    const name = [u.first_name, u.last_name].filter(Boolean).join(" ") || null;
+    return { name, username: u.username || null };
+}
+
+// Rieltorlar ro'yxati (admin ko'radi) — env (doimiy) + DB (dinamik).
+export async function buildAgentList(): Promise<string> {
+    const agents = await prisma.realtorAgent.findMany({ where: { active: true }, orderBy: { addedAt: "asc" } });
+    const envIds = allowedIds();
+    const admins = adminIds();
+    const lines: string[] = [];
+    for (const id of envIds) {
+        lines.push(`• <code>${id}</code> — ${admins.includes(id) ? "👑 admin" : "rieltor"} <i>(doimiy)</i>`);
+    }
+    for (const a of agents) {
+        if (envIds.includes(a.telegramId)) continue; // env bilan dublikat bo'lmasin
+        const nm = a.name || a.tgName || (a.username ? "@" + a.username : a.telegramId);
+        const uname = a.username ? ` (@${esc(a.username)})` : "";
+        const crown = a.role === "admin" ? "👑 " : "";
+        lines.push(`• <code>${a.telegramId}</code> — ${crown}${esc(nm)}${uname}`);
+    }
+    const body = lines.length ? lines.join("\n") : "— hali rieltor yo'q —";
+    return `👥 <b>Rieltorlar ro'yxati</b>\n${body}\n\n` +
+        `➕ Qo'shish: <code>/rieltor_qoshish ID Ism Familiya</code>\n` +
+        `➖ Chiqarish: <code>/rieltor_chiqar ID</code>\n` +
+        `<i>«doimiy» — Vercel env orqali; ularni env'dan olib tashlanadi.</i>`;
+}
+
+// Admin buyruqlari. Admin bo'lmasa chaqirilmaydi. Qaytaradi: true = buyruq ushlandi.
+export async function handleAdminCommand(text: string, chatId: number, adminId: number): Promise<boolean> {
+    const addM = text.match(/^\/rieltor_qoshish(?:@\w+)?\s+(\d{3,})\s*([\s\S]*)$/);
+    if (addM) {
+        const tid = addM[1];
+        const label = (addM[2] || "").trim() || null;
+        const tgn = await fetchTgName(tid);
+        await prisma.realtorAgent.upsert({
+            where: { telegramId: tid },
+            create: { telegramId: tid, name: label, tgName: tgn.name, username: tgn.username, role: "realtor", active: true, addedBy: String(adminId) },
+            update: { active: true, role: "realtor", tgName: tgn.name, username: tgn.username, ...(label ? { name: label } : {}) },
+        });
+        const shown = label || tgn.name || (tgn.username ? "@" + tgn.username : tid);
+        await sendMessage(chatId, `✅ Rieltor qo'shildi: <b>${esc(shown)}</b> (<code>${tid}</code>).`);
+        await tg("sendMessage", { chat_id: tid, text: "✅ Sizga rieltor huquqi berildi. /start bilan boshlang.", parse_mode: "HTML" });
+        return true;
+    }
+    if (/^\/rieltor_qoshish\b/.test(text)) {
+        await sendMessage(chatId, "Foydalanish: <code>/rieltor_qoshish 123456789 Ism Familiya</code>\nIsm yozmasangiz Telegram ismi olinadi. ID'ni bilmasangiz — o'sha odam botga <b>/myid</b> yozsa chiqadi.");
+        return true;
+    }
+    const delM = text.match(/^\/rieltor_chiqar(?:@\w+)?\s+(\d{3,})/);
+    if (delM) {
+        const tid = delM[1];
+        if (allowedIds().includes(tid)) {
+            await sendMessage(chatId, `⚠️ <code>${tid}</code> — doimiy (env) rieltor. Uni Vercel'da REALTOR_BOT_ALLOWED_IDS'dan olib tashlang.`);
+            return true;
+        }
+        try {
+            await prisma.realtorAgent.update({ where: { telegramId: tid }, data: { active: false } });
+            await sendMessage(chatId, `✅ Rieltor chiqarildi: <code>${tid}</code>.`);
+        } catch {
+            await sendMessage(chatId, `Bu ID ro'yxatda topilmadi.`);
+        }
+        return true;
+    }
+    if (/^\/rieltor_chiqar\b/.test(text)) {
+        await sendMessage(chatId, "Foydalanish: <code>/rieltor_chiqar 123456789</code>");
+        return true;
+    }
+    if (/^\/rieltorlar\b/.test(text)) {
+        await sendMessage(chatId, await buildAgentList());
+        return true;
+    }
+    return false;
+}
+
 // ── Telegram API ──
 export async function tg(method: string, body: Record<string, unknown>): Promise<unknown> {
     if (!TOKEN) return null;

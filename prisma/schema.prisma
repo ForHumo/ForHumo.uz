@@ -4997,6 +4997,7 @@ model YukDriver {
 model RealtorListing {
   id           String    @id @default(cuid())
   sourceId     String?   @unique              // joymee e'lon id (auto-yig'ish uchun upsert/dedup kaliti)
+  ownerChatId  String?                        // Telegram foydalanuvchi (sotuvchi) chat id — bo'lsa, o'zi joylagan e'lon (AI intake)
   dealType     String    @default("SALE")     // SALE (sotuv) | RENT (oylik ijara) — faqat bir xil tur mos keladi
   link         String?                       // manba havolasi
   propertyType String?                        // kvartira/uy/tijorat/yer...
@@ -5047,6 +5048,7 @@ model RealtorBuyer {
 
   telegramChatId String? @unique            // Telegram obunachi chat id (null = CSV/Joymee); self-serve obuna
   subPaused      Boolean @default(false)    // obunani vaqtincha to'xtatgan (xabar yuborilmaydi)
+  lang           String? @default("uz")     // mijoz tili: uz | ru | en
 
   @@index([propertyType, district])
 }
@@ -5067,5 +5069,22 @@ model RealtorLead {
 
   @@unique([listingId, buyerId])
   @@index([status])
+}
+
+// Rieltor/admin ro'yxati — DINAMIK. Admin (founder) ID yuborib rieltor qo'shadi/chiqaradi.
+// env REALTOR_BOT_ADMIN_IDS = doimiy super-adminlar (DB bo'lmasa ham ishlaydi, o'chmaydi).
+model RealtorAgent {
+  id          String   @id @default(cuid())
+  telegramId  String   @unique                 // Telegram user id
+  name        String?                          // admin bergan ism/label (ustivor — ro'yxatda shu chiqadi)
+  tgName      String?                          // Telegramdagi ism/familiya (cache, zaxira)
+  username    String?                          // @username (bo'lsa)
+  role        String   @default("realtor")     // admin | realtor
+  active      Boolean  @default(true)          // false = vaqtincha chiqarilgan (o'chirmay)
+  lang        String   @default("uz")          // rieltor tili: uz | ru | en
+  addedBy     String?                          // qo'shgan admin telegramId
+  addedAt     DateTime @default(now())
+
+  @@index([active])
 }
 

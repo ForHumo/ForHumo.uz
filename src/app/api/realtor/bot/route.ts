@@ -5,7 +5,7 @@
 import { NextResponse, after } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleBotCallback, handleSubscriberMessage, handleSubscriberCallback, MANUAL } from "@/lib/realtor-bot";
+import { allowedIds, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleBotCallback, handleSubscriberMessage, handleSubscriberCallback, resolveRole, handleAdminCommand, type Role, MANUAL } from "@/lib/realtor-bot";
 import { prelimCandidates, findMatches } from "@/lib/realtor-match";
 import { enrichMany, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
@@ -28,11 +28,14 @@ export async function POST(req: Request) {
     }
     const update = await req.json().catch(() => null) as TgUpdate | null;
 
-    // Inline tugma bosilishi (lead holati)
+    // Inline tugma bosilishi — rolga qarab yo'naltiriladi (rieltor karta / mijoz obuna).
     const cq = update?.callback_query;
     if (cq?.from) {
-        if (isAllowed(cq.from.id)) after(() => handleBotCallback(cq).catch((e) => console.error("[realtor-bot] cb", e)));
-        else after(() => handleSubscriberCallback(cq).catch((e) => console.error("[realtor-bot] subcb", e)));
+        after(async () => {
+            const role = await resolveRole(cq.from!.id);
+            if (role === "client") await handleSubscriberCallback(cq).catch((e) => console.error("[realtor-bot] subcb", e));
+            else await handleBotCallback(cq).catch((e) => console.error("[realtor-bot] cb", e));
+        });
         return NextResponse.json({ ok: true });
     }
 
@@ -42,13 +45,12 @@ export async function POST(req: Request) {
     const fromId = msg.from.id;
     const chatId = msg.chat.id;
 
-    // Oq ro'yxat — faqat 2-3 rieltor. Boshqalar = potensial xaridor (self-serve obuna oqimi).
-    if (!isAllowed(fromId)) {
-        after(() => handleSubscriberMessage(msg, chatId).catch((e) => console.error("[realtor-bot] sub", e)));
-        return NextResponse.json({ ok: true });
-    }
-
-    after(() => handle(msg, chatId).catch((e) => console.error("[realtor-bot]", e)));
+    // Rol: admin/rieltor → rieltor oqimi; mijoz → self-serve obuna (+ keyingi AI intake).
+    after(async () => {
+        const role = await resolveRole(fromId);
+        if (role === "client") await handleSubscriberMessage(msg, chatId).catch((e) => console.error("[realtor-bot] sub", e));
+        else await handle(msg, chatId, role).catch((e) => console.error("[realtor-bot]", e));
+    });
     return NextResponse.json({ ok: true });
 }
 
@@ -68,7 +70,23 @@ const WELCOME =
     "🔔 Yangi CSV yuklanishi bilan mos juftliklar hisoboti DARHOL keladi (kunlik takror yo'q).\n" +
     "📡 Qamrov: sotuv + oylik ijara (🔑), Toshkent shahri + viloyati. Narx tushsa kartada 📉 ko'rinadi.";
 
-async function handle(msg: TgMsg, chatId: number) {
+const ADMIN_WELCOME =
+    "\n\n━━━━━━━━━━━━━━━\n" +
+    "👑 <b>Admin buyruqlari</b>\n" +
+    "/rieltorlar — rieltorlar ro'yxati\n" +
+    "/rieltor_qoshish ID Ism — yangi rieltor qo'shish\n" +
+    "/rieltor_chiqar ID — rieltorni chiqarish\n" +
+    "<i>Yangi rieltor botga /myid yozsa, ID'si chiqadi.</i>";
+
+async function handle(msg: TgMsg, chatId: number, role: Role = "realtor") {
+    const fromId = msg.from?.id ?? chatId;
+
+    // Admin buyruqlari (faqat admin) — rieltor qo'shish/chiqarish/ro'yxat
+    if (role === "admin" && (msg.text || "").trim().startsWith("/rieltor")) {
+        const handled = await handleAdminCommand((msg.text || "").trim(), chatId, fromId);
+        if (handled) return;
+    }
+
     // CSV hujjat
     if (msg.document) {
         const name = (msg.document.file_name || "").toLowerCase();
@@ -112,7 +130,11 @@ async function handle(msg: TgMsg, chatId: number) {
 
     const text = (msg.text || "").trim();
 
-    if (text === "/start" || text === "/help") { await sendMessage(chatId, WELCOME); return; }
+    if (text === "/myid") { await sendMessage(chatId, `Sizning Telegram ID: <code>${fromId}</code>`); return; }
+    if (text === "/start" || text === "/help") {
+        await sendMessage(chatId, role === "admin" ? WELCOME + ADMIN_WELCOME : WELCOME);
+        return;
+    }
     if (text === "/manual" || text === "/qollanma") { await sendMessage(chatId, MANUAL); return; }
     if (text === "/report") {
         // Mos e'lonlar telefon bilan chiqsin — nomzodlarni (telefon yo'q) detallaymiz (cap 40)
