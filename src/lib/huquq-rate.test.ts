@@ -1,0 +1,15 @@
+import { describe, it, expect } from "vitest";
+import { deviceBucketKey, HUQUQ_ASK_DAILY_LIMIT } from "./huquq-rate";
+
+describe("deviceBucketKey", () => {
+  it("bir token va kun uchun barqaror, xom tokenni o'z ichiga olmaydi", () => {
+    const a = deviceBucketKey("tok-123", "2026-12-03", "s");
+    expect(a).toBe(deviceBucketKey("tok-123", "2026-12-03", "s"));
+    expect(a).not.toContain("tok-123");
+    expect(a).toMatch(/^[a-f0-9]{64}$/);
+  });
+  it("kun o'zgarsa kalit ham o'zgaradi", () => {
+    expect(deviceBucketKey("t", "2026-12-03", "s")).not.toBe(deviceBucketKey("t", "2026-12-04", "s"));
+  });
+  it("kunlik limit 60", () => { expect(HUQUQ_ASK_DAILY_LIMIT).toBe(60); });
+});

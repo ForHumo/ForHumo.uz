@@ -5119,3 +5119,12 @@ model HuquqLawChunk {
 
   @@index([docCode])
 }
+
+// Huquqim — anonim kunlik limit (kalit = HMAC(qurilma tokeni + kun), xom token saqlanmaydi).
+model HuquqRateBucket {
+  key   String @id
+  count Int
+  day   String
+
+  @@index([day])
+}
