@@ -20,3 +20,10 @@ describe("parseAskBody", () => {
     expect(r.ok && r.messages.map(m => m.role)).toEqual(["user"]);
   });
 });
+
+describe("parseAskBody bo'sh xabarlar", () => {
+  it("bo'sh matnli oraliq xabarlarni tashlaydi (Gemini bo'sh qismni rad etadi)", () => {
+    const r = parseAskBody({ messages: [{ role: "user", text: "a" }, { role: "model", text: "" }, { role: "user", text: "b" }] });
+    expect(r.ok && r.messages.map(m => m.text)).toEqual(["a", "b"]);
+  });
+});

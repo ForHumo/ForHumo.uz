@@ -6,6 +6,13 @@ import { createHmac } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 
 export const HUQUQ_ASK_DAILY_LIMIT = 60;
+// Qurilma tokeni mijozda yaratiladi — har so'rovda yangi token bilan chetlab o'tish mumkin.
+// Shuning uchun butun xizmat bo'yicha kunlik shift (IP saqlamasdan) — AI xarajatining qattiq chegarasi.
+export const HUQUQ_GLOBAL_DAILY_LIMIT = Number(process.env.HUQUQ_GLOBAL_DAILY_LIMIT) || 5000;
+
+export function globalBucketKey(day: string): string {
+  return `global:ask:${day}`;
+}
 
 export function deviceBucketKey(token: string, day: string, secret: string): string {
   return createHmac("sha256", secret).update(`${token}:${day}`).digest("hex");
@@ -27,10 +34,16 @@ export async function huquqRateLimited(token: string | null, kind: "ask"): Promi
       update: { count: { increment: 1 } },
       select: { count: true },
     });
+    const global = await prisma.huquqRateBucket.upsert({
+      where: { key: globalBucketKey(day) },
+      create: { key: globalBucketKey(day), day, count: 1 },
+      update: { count: { increment: 1 } },
+      select: { count: true },
+    });
     if (Math.random() < 0.01) {
       prisma.huquqRateBucket.deleteMany({ where: { day: { lt: day } } }).catch(() => {});
     }
-    return row.count > HUQUQ_ASK_DAILY_LIMIT;
+    return row.count > HUQUQ_ASK_DAILY_LIMIT || global.count > HUQUQ_GLOBAL_DAILY_LIMIT;
   } catch {
     return false;
   }

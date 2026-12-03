@@ -9,7 +9,7 @@ export function parseAskBody(body: unknown): { ok: true; messages: ChatMsg[] } |
   if (!Array.isArray(raw)) return { ok: false };
   const msgs: ChatMsg[] = raw
     .filter((m): m is { role: unknown; text: unknown } => !!m && typeof m === "object")
-    .filter(m => (m.role === "user" || m.role === "model") && typeof m.text === "string")
+    .filter(m => (m.role === "user" || m.role === "model") && typeof m.text === "string" && m.text.trim() !== "")
     .map(m => ({ role: m.role as ChatMsg["role"], text: (m.text as string).slice(0, MAX_LEN) }))
     .slice(-MAX_MSGS);
   while (msgs.length && msgs[0].role === "model") msgs.shift();

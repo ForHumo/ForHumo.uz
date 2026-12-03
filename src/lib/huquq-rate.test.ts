@@ -13,3 +13,11 @@ describe("deviceBucketKey", () => {
   });
   it("kunlik limit 60", () => { expect(HUQUQ_ASK_DAILY_LIMIT).toBe(60); });
 });
+
+import { HUQUQ_GLOBAL_DAILY_LIMIT, globalBucketKey } from "./huquq-rate";
+describe("umumiy kunlik chegara", () => {
+  it("token almashtirib chetlab o'tishga qarshi global bucket", () => {
+    expect(HUQUQ_GLOBAL_DAILY_LIMIT).toBeGreaterThan(0);
+    expect(globalBucketKey("2026-12-03")).toBe("global:ask:2026-12-03");
+  });
+});

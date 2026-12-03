@@ -28,6 +28,12 @@ const QUOTE_MAX = 280;
 const SUMMARY_MAX = 2000;
 const STEPS_MAX = 5;
 
+// Model bo'sh qaytarsa (safety blok, nomzod yo'q, summary yo'q) — foydalanuvchi bo'sh karta ko'rmasin
+// va bo'sh matn keyingi suhbat tarixini buzmasin.
+const EMPTY_SUMMARY = "Bu savolga hozir aniq javob bera olmadim. Savolni boshqacha, batafsilroq yozib ko'ring.";
+const OFFTOPIC_SUMMARY = "Bu savol Huquqim mavzusiga kirmaydi. Uni Humo AI'da so'rashingiz mumkin.";
+const summaryOr = (v: unknown, fallback: string) => String(v ?? "").trim().slice(0, SUMMARY_MAX) || fallback;
+
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
 export function buildContext(chunks: LawChunk[]): string {
@@ -51,11 +57,11 @@ export function buildAnswer(raw: unknown, chunks: LawChunk[]): HuquqAnswer {
   const obj = parseRaw(raw);
   if (!obj) {
     const text = typeof raw === "string" ? raw.trim() : "";
-    return { summary: text.slice(0, SUMMARY_MAX), citations: [], steps: [], canDraft: false, noCitation: true, offTopic: false };
+    return { summary: summaryOr(text, EMPTY_SUMMARY), citations: [], steps: [], canDraft: false, noCitation: true, offTopic: false };
   }
 
   if (obj.offTopic === true) {
-    return { summary: String(obj.summary ?? "").trim().slice(0, SUMMARY_MAX), citations: [], steps: [], canDraft: false, noCitation: false, offTopic: true };
+    return { summary: summaryOr(obj.summary, OFFTOPIC_SUMMARY), citations: [], steps: [], canDraft: false, noCitation: false, offTopic: true };
   }
 
   const seen = new Set<number>();
@@ -77,7 +83,7 @@ export function buildAnswer(raw: unknown, chunks: LawChunk[]): HuquqAnswer {
     .slice(0, STEPS_MAX);
 
   return {
-    summary: String(obj.summary ?? "").trim().slice(0, SUMMARY_MAX),
+    summary: summaryOr(obj.summary, EMPTY_SUMMARY),
     citations,
     steps,
     canDraft: obj.canDraft === true,

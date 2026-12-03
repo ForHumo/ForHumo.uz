@@ -43,3 +43,11 @@ describe("buildAnswer offTopic", () => {
     expect(buildAnswer("matn", chunks).offTopic).toBe(false);
   });
 });
+
+describe("buildAnswer bo'sh xulosa", () => {
+  it("bo'sh javob (safety blok) o'rniga tushunarli xulosa", () => {
+    expect(buildAnswer("", chunks).summary.length).toBeGreaterThan(0);
+    expect(buildAnswer({ citations: ["C1"] }, chunks).summary.length).toBeGreaterThan(0);
+    expect(buildAnswer({ offTopic: true }, chunks).summary.length).toBeGreaterThan(0);
+  });
+});
