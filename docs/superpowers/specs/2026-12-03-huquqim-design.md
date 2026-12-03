@@ -174,3 +174,14 @@ Huquqim (Expo, yangi repo)                 ForHumo.uz (Next.js, Vercel)
 - MyID / UZINFOCOM va E-IMZO shartnomalari (keyingi bosqich, MChJ).
 - Organ, bot va email katalogini rasmiy manbalardan tasdiqlash (Claude qoralama tayyorlaydi, founder yoki ishonchli odam tasdiqlaydi).
 - Yuristdan 7-bo'limdagi xavflar bo'yicha xulosa olish (ommaga chiqishdan oldin).
+
+## 10. Founder qo'shimchalari (2026-12-03, kechqurun)
+
+- **Humo AI faqat Huquqim mavzusida.** Huquqqa oid bo'lmagan savol (masalan, "osh qanday tayyorlanadi") javobsiz qoladi va "Humo AI'da davom etish" tugmasi chiqadi. Kunlik limit tugaganda va uzun suhbatda (10 savol) ham shu yo'naltirish. Ochish tartibi: Humo AI ilovasi (Android paket `uz.forhumo.ai.twa`, founder aniq havolani beradi) → bo'lmasa `forhumo.uz/uz/ai/chat`. *(1-bosqichda qilindi.)*
+- **Humo AI logosi:** oq va qora. Och fonda qora, qora fonda oq. *(Qilindi: `assets/brand/humo-ai-dark.png` / `humo-ai-light.png`.)*
+- **"Powered by For Humo" bosilsa** For Humo ilovasi (`uz.forhumo.app`) → bo'lmasa `forhumo.uz`. *(Qilindi.)*
+- **Ovoz:** (a) gapirib matnga aylantirib yuborish, (b) AI bilan ovozli suhbat — bu Humo AI ichidagi "Humo Live" funksiyasi. Keyingi bosqich; Humo Live'ning mavjud kodi qayta ishlatiladi. Ovoz ham maxfiylik qoidasiga bo'ysunadi (serverda saqlanmaydi).
+- **Hamma joyda o'z dizayni:** kalendar, xarita, sana tanlash, dialoglar — tizim/native ko'rinishi emas, Huquqim tokenlari bilan o'z komponentlari.
+- **Xarita:** boshida bepul OpenStreetMap (react-native-maps + OSM tile yoki MapLibre), keyin Google Maps'ga o'tiladi. Xarita qatlami almashtiriladigan bo'lsin.
+- **iOS keyinroq:** tezkor chiqish iOS'da ilovani majburan yopa olmaydi (Apple taqiqlaydi), shuning uchun u yerda bank ilovalaridagi kabi "hisobdan chiqish" uslubi: ma'lumot o'chadi va ilova bo'sh/neytral ekranga qaytadi.
+- **Yashirin kamera (4-bosqich):** ekran qoraytirilgan (yoki neytral) holda yozish. Android'da foreground service bilan ekran o'chiq yozish mumkin; iOS'da ilova ochiq turishi shart, shuning uchun qora ekran rejimi. Aniq yechim 4-bosqich dizaynida.
