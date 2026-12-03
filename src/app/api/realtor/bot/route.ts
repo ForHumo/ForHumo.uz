@@ -5,7 +5,7 @@
 import { NextResponse, after } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleLeadCallback, MANUAL } from "@/lib/realtor-bot";
+import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleBotCallback, MANUAL } from "@/lib/realtor-bot";
 import { prelimCandidates, findMatches } from "@/lib/realtor-match";
 import { enrichMany, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     // Inline tugma bosilishi (lead holati)
     const cq = update?.callback_query;
     if (cq?.from) {
-        if (isAllowed(cq.from.id)) after(() => handleLeadCallback(cq).catch((e) => console.error("[realtor-bot] cb", e)));
+        if (isAllowed(cq.from.id)) after(() => handleBotCallback(cq).catch((e) => console.error("[realtor-bot] cb", e)));
         return NextResponse.json({ ok: true });
     }
 
@@ -191,13 +191,22 @@ async function handleRefresh(chatId: number) {
 async function aiAnswer(chatId: number, question: string) {
     if (!aiAvailable()) { await sendMessage(chatId, "AI hozir mavjud emas. /report yoki /stats dan foydalaning."); return; }
     const [listings, buyers] = await Promise.all([
-        prisma.realtorListing.findMany({ take: 80, select: { propertyType: true, price: true, currency: true, rooms: true, district: true, phone: true } }),
-        prisma.realtorBuyer.findMany({ take: 80, select: { propertyType: true, budgetMin: true, budgetMax: true, currency: true, rooms: true, district: true, phone: true } }),
+        prisma.realtorListing.findMany({
+            take: 120, orderBy: { listedAt: "desc" },
+            select: { propertyType: true, price: true, prevPrice: true, currency: true, rooms: true, areaM2: true, floor: true, district: true, dealType: true, phone: true },
+        }),
+        prisma.realtorBuyer.findMany({
+            take: 200,
+            select: { name: true, propertyType: true, budgetMin: true, budgetMax: true, currency: true, rooms: true, areaMin: true, areaMax: true, district: true, dealType: true, phone: true },
+        }),
     ]);
-    const ctx = JSON.stringify({ sotuv: listings, xaridor: buyers });
+    const ctx = JSON.stringify({ sotuvchi_elonlari: listings, xaridor_sorovlari: buyers });
     const prompt =
-        "Sen ko'chmas mulk rieltori uchun yordamchisan. Quyida joriy sotuv e'lonlari va xaridor so'rovlari (JSON). " +
-        "Faqat shu ma'lumotga asoslanib rieltorga foydali, qisqa javob ber (o'zbekcha). Emoji ishlatma.\n\n" +
+        "Sen ko'chmas mulk rieltori uchun aqlli yordamchisan. Quyida joriy e'lonlar (sotuvchi) va xaridor so'rovlari (JSON). " +
+        "deal turi: SALE=sotuv, RENT=oylik ijara; prevPrice bo'lsa narx tushgan. " +
+        "Faqat shu ma'lumotga asoslanib rieltorga foydali, aniq va qisqa javob ber (o'zbekcha). " +
+        "So'ralsa mos variantlarni narx/tuman/xona/maydon bo'yicha solishtir; mijozga murojaat matni so'ralsa — qisqa, hurmatli matn yoz. " +
+        "Ma'lumotda yo'q narsani to'qima; e'lonlar ro'yxati eng yangi 120 tasi (hammasi emas).\n\n" +
         `MA'LUMOT:\n${ctx}\n\nSAVOL: ${question}`;
     const ans = await aiText(prompt).catch(() => "");
     await sendMessage(chatId, ans || "Javob topilmadi.");

@@ -4,6 +4,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { findMatches, scoreMatch, type Match } from "@/lib/realtor-match";
+import { aiText, aiAvailable } from "@/lib/ai";
 import { Prisma, type RealtorListing, type RealtorBuyer } from "@prisma/client";
 
 const TOKEN = process.env.REALTOR_BOT_TOKEN;
@@ -99,7 +100,8 @@ export const MANUAL =
     "👁 <b>Ko'rsatuv</b> — obyektni ko'rsatishga chiqdingiz\n" +
     "🤝 <b>Kelishildi</b> — tomonlar kelishib oldi\n" +
     "✅ <b>Yopildi</b> — bitim muvaffaqiyatli tugadi\n" +
-    "❌ <b>Mos emas</b> — bu juftlik to'g'ri kelmadi\n\n" +
+    "❌ <b>Mos emas</b> — bu juftlik to'g'ri kelmadi\n" +
+    "✍️ <b>Murojaat yoz</b> — AI shu mijozga yuboriladigan tayyor xabar matnini yozib beradi. Siz <b>Ruxsat</b> (nusxalab yuboraman), <b>Qayta yoz</b> yoki <b>Bekor</b> ni tanlaysiz. Matn ustiga bossangiz nusxalanadi.\n\n" +
     "Tugmani bossangiz holat darhol saqlanadi va kartada yangilanadi.\n" +
     "⚠️ <b>Yopildi</b> yoki <b>Mos emas</b> qilsangiz — bu juftlik keyingi hisobotlarda boshqa ko'rinmaydi (ish tugagan, ro'yxatni bandqilmaydi).\n\n" +
     "━━━━━━━━━━━━━━━\n" +
@@ -118,6 +120,7 @@ export const MANUAL =
     "• Narxi tushgan e'lonlar (📉)\n\n" +
     "━━━━━━━━━━━━━━━\n" +
     "<b>MASLAHAT</b>\n" +
+    "• Botga oddiy savol yozsangiz — AI joriy ma'lumot ustida javob beradi (masalan: \"Chilonzorda 60 mln gacha 2 xona bor nima?\" yoki \"shu mijozga murojaat yoz\").\n" +
     "• Yangi mos juftliklar har kuni 09:00da o'zi keladi.\n" +
     "• Tezroq ko'rmoqchi bo'lsangiz /yangilash bosing.\n" +
     "• Biror mezon juda qattiq yoki yumshoq tuyulsa — ayting, sozlab beramiz.";
@@ -553,6 +556,7 @@ function matchCardKeyboard(leadId: number): { inline_keyboard: { text: string; c
             [{ text: "📞 Bog'landim", callback_data: `ld:${leadId}:c` }, { text: "👁 Ko'rsatuv", callback_data: `ld:${leadId}:v` }],
             [{ text: "🤝 Kelishildi", callback_data: `ld:${leadId}:k` }, { text: "✅ Yopildi", callback_data: `ld:${leadId}:z` }],
             [{ text: "❌ Mos emas", callback_data: `ld:${leadId}:x` }],
+            [{ text: "✍️ Murojaat yoz", callback_data: `dm:${leadId}` }],
         ],
     };
 }
@@ -643,6 +647,100 @@ export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
         parse_mode: "HTML", disable_web_page_preview: true,
         reply_markup: DONE_STATUSES.has(status) ? { inline_keyboard: [] } : matchCardKeyboard(leadId),
     });
+}
+
+// ── Murojaat loyihasi (AI yozadi, rieltor tasdiqlaydi) ──
+// Dictator uslubidagi gate: bot avtomat yubormaydi — rieltor "Ruxsat/Qayta yoz/Bekor" bilan boshqaradi.
+function listingLine(l: RealtorListing): string {
+    const bits: string[] = [];
+    if (l.propertyType) bits.push(l.propertyType);
+    if (l.district) bits.push(l.district);
+    if (l.rooms != null) bits.push(`${l.rooms} xona`);
+    if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
+    if (l.floor) bits.push(`${l.floor} qavat`);
+    if (l.price != null) bits.push(`${money(l.price, l.currency)}${l.dealType === "RENT" ? "/oy" : ""}`);
+    return bits.join(", ");
+}
+// AI yo'q / xato bo'lsa ishlaydigan oddiy shablon (fail-safe).
+function draftTemplate(l: RealtorListing, b: RealtorBuyer): string {
+    const salom = b.name ? `Assalomu alaykum, ${b.name}.` : "Assalomu alaykum.";
+    const dealWord = l.dealType === "RENT" ? "ijaraga uy" : "uy";
+    const want = b.district ? `${b.district}dan ${dealWord}` : dealWord;
+    return `${salom} Siz ${want} qidirayotgan edingiz. Mos variant chiqdi: ${listingLine(l)}. Ko'rishni xohlaysizmi? Qulay vaqtingizni ayting.`;
+}
+async function draftOutreach(l: RealtorListing, b: RealtorBuyer): Promise<string> {
+    if (!aiAvailable()) return draftTemplate(l, b);
+    const ctx = JSON.stringify({
+        mijoz: { ism: b.name, tuman: b.district, xona: b.rooms, byudjet: [b.budgetMin, b.budgetMax], tur: b.dealType },
+        elon: { tur: l.propertyType, tuman: l.district, xona: l.rooms, maydon: l.areaM2, qavat: l.floor, narx: l.price, valyuta: l.currency, tur_deal: l.dealType },
+    });
+    const prompt =
+        "Sen ko'chmas mulk rieltori nomidan mijozga yuboriladigan qisqa murojaat matnini yozasan. " +
+        "Hurmatli, tabiiy o'zbekcha, 2-3 jumla. deal: SALE=sotuv, RENT=oylik ijara. " +
+        "Mijoz talabiga mos yangi e'lon haqida xabar ber, narx va asosiy ma'lumotni qisqa ayt, ko'rishga taklif qil. " +
+        "Ma'lumotda yo'q narsani to'qima. Faqat xabar matnini yoz — sarlavha, izoh yoki qo'shimcha belgi qo'shma.\n\n" +
+        `MA'LUMOT:\n${ctx}`;
+    const t = (await aiText(prompt, { temperature: 0.7 }).catch(() => "")).trim();
+    return t || draftTemplate(l, b);
+}
+function draftMessageText(b: RealtorBuyer, draft: string): string {
+    const phone = b.phone ? `\n📞 <code>${esc(b.phone)}</code>` : "";
+    return [
+        `✍️ <b>Murojaat loyihasi</b> — ${b.name ? esc(b.name) : "xaridor"}${phone}`,
+        "",
+        `<code>${esc(draft)}</code>`,
+        "",
+        "Nusxalab yuboring yoki tasdiqlang:",
+    ].join("\n");
+}
+function draftKeyboard(leadId: number): { inline_keyboard: { text: string; callback_data: string }[][] } {
+    return {
+        inline_keyboard: [
+            [{ text: "✅ Ruxsat (yuboraman)", callback_data: `dma:${leadId}` }, { text: "🔄 Qayta yoz", callback_data: `dmr:${leadId}` }],
+            [{ text: "❌ Bekor", callback_data: `dmx:${leadId}` }],
+        ],
+    };
+}
+
+// "Murojaat yoz" (dm:) / qayta yoz (dmr:) / ruxsat (dma:) / bekor (dmx:)
+export async function handleDraftCallback(cq: TgCallbackQuery): Promise<void> {
+    const mm = (cq.data || "").match(/^dm([rax]?):(\d+)$/);
+    if (!mm) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
+    const action = mm[1]; // "" yangi, r qayta yoz, a ruxsat, x bekor
+    const leadId = parseInt(mm[2], 10);
+    const msg = cq.message;
+
+    if (action === "a" || action === "x") {
+        await tg("answerCallbackQuery", { callback_query_id: cq.id, text: action === "a" ? "Tasdiqlandi — mijozga yuboring" : "Bekor qilindi" });
+        if (msg) await tg("editMessageReplyMarkup", { chat_id: msg.chat.id, message_id: msg.message_id, reply_markup: { inline_keyboard: [] } });
+        return;
+    }
+
+    const lead = await prisma.realtorLead.findUnique({ where: { id: leadId }, select: { listingId: true, buyerId: true } });
+    if (!lead) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Topilmadi" }); return; }
+    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: action === "r" ? "Qayta yozyapman…" : "Yozyapman…" });
+    const [l, b] = await Promise.all([
+        prisma.realtorListing.findUnique({ where: { id: lead.listingId } }),
+        prisma.realtorBuyer.findUnique({ where: { id: lead.buyerId } }),
+    ]);
+    if (!l || !b) {
+        if (msg) await tg("sendMessage", { chat_id: msg.chat.id, text: "E'lon yoki xaridor topilmadi." });
+        return;
+    }
+    const text = draftMessageText(b, await draftOutreach(l, b));
+    if (action === "r" && msg) {
+        await tg("editMessageText", { chat_id: msg.chat.id, message_id: msg.message_id, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: draftKeyboard(leadId) });
+    } else if (msg) {
+        await tg("sendMessage", { chat_id: msg.chat.id, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: draftKeyboard(leadId) });
+    }
+}
+
+// Barcha inline tugma bosilishlarini yo'naltiradi (lead holati / murojaat loyihasi).
+export async function handleBotCallback(cq: TgCallbackQuery): Promise<void> {
+    const data = cq.data || "";
+    if (data.startsWith("ld:")) return handleLeadCallback(cq);
+    if (data.startsWith("dm")) return handleDraftCallback(cq);
+    await tg("answerCallbackQuery", { callback_query_id: cq.id });
 }
 
 // /bitimlar — faol (jarayondagi) bitimlar: bog'lanilgan/ko'rsatuv/kelishilgan.
