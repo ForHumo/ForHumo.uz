@@ -5,7 +5,7 @@
 import { NextResponse, after } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleBotCallback, MANUAL } from "@/lib/realtor-bot";
+import { isAllowed, allowedIds, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleBotCallback, handleSubscriberMessage, handleSubscriberCallback, MANUAL } from "@/lib/realtor-bot";
 import { prelimCandidates, findMatches } from "@/lib/realtor-match";
 import { enrichMany, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
@@ -17,8 +17,8 @@ export const maxDuration = 60;
 const SECRET = process.env.REALTOR_BOT_WEBHOOK_SECRET;
 
 interface TgDoc { file_id: string; file_name?: string; mime_type?: string }
-interface TgMsg { message_id: number; text?: string; document?: TgDoc; chat: { id: number }; from?: { id: number } }
-interface TgCallback { id: string; from?: { id: number }; data?: string; message?: { message_id: number; chat: { id: number } } }
+interface TgMsg { message_id: number; text?: string; document?: TgDoc; chat: { id: number }; from?: { id: number; first_name?: string; username?: string } }
+interface TgCallback { id: string; from?: { id: number; first_name?: string; username?: string }; data?: string; message?: { message_id: number; chat: { id: number } } }
 interface TgUpdate { message?: TgMsg; callback_query?: TgCallback }
 
 export async function POST(req: Request) {
@@ -32,6 +32,7 @@ export async function POST(req: Request) {
     const cq = update?.callback_query;
     if (cq?.from) {
         if (isAllowed(cq.from.id)) after(() => handleBotCallback(cq).catch((e) => console.error("[realtor-bot] cb", e)));
+        else after(() => handleSubscriberCallback(cq).catch((e) => console.error("[realtor-bot] subcb", e)));
         return NextResponse.json({ ok: true });
     }
 
@@ -41,9 +42,9 @@ export async function POST(req: Request) {
     const fromId = msg.from.id;
     const chatId = msg.chat.id;
 
-    // Oq ro'yxat — faqat 2-3 kishi. Boshqalar faqat o'z ID'sini ko'radi (setup uchun qulaylik).
+    // Oq ro'yxat — faqat 2-3 rieltor. Boshqalar = potensial xaridor (self-serve obuna oqimi).
     if (!isAllowed(fromId)) {
-        after(() => sendMessage(chatId, `Ruxsat yo'q. Sizning Telegram ID: <code>${fromId}</code>`));
+        after(() => handleSubscriberMessage(msg, chatId).catch((e) => console.error("[realtor-bot] sub", e)));
         return NextResponse.json({ ok: true });
     }
 

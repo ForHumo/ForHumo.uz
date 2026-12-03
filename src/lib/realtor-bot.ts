@@ -285,7 +285,7 @@ export async function importCsv(text: string): Promise<ImportResult> {
             note: get(r, "izoh") || null,
         }));
         await withSerializableRetry(async (tx) => {
-            await tx.realtorBuyer.deleteMany({ where: { sourceId: null } }); // faqat CSV mijozlar; Joymee xaridorlari (sourceId bor) qoladi
+            await tx.realtorBuyer.deleteMany({ where: { sourceId: null, telegramChatId: null } }); // faqat CSV mijozlar; Joymee (sourceId) va Telegram obunachilar (telegramChatId) qoladi
             await tx.realtorBuyer.createMany({ data });
         });
         return { kind: "buyer", count: data.length };
@@ -550,15 +550,18 @@ function matchCardText(l: RealtorListing, b: RealtorBuyer, reasons: string[], sc
 }
 
 // Karta tugmalari (bajarilmagan juftlik uchun). Yopilgan/o'lik bo'lsa tugmasiz.
-function matchCardKeyboard(leadId: number): { inline_keyboard: { text: string; callback_data: string }[][] } {
-    return {
-        inline_keyboard: [
-            [{ text: "📞 Bog'landim", callback_data: `ld:${leadId}:c` }, { text: "👁 Ko'rsatuv", callback_data: `ld:${leadId}:v` }],
-            [{ text: "🤝 Kelishildi", callback_data: `ld:${leadId}:k` }, { text: "✅ Yopildi", callback_data: `ld:${leadId}:z` }],
-            [{ text: "❌ Mos emas", callback_data: `ld:${leadId}:x` }],
-            [{ text: "✍️ Murojaat yoz", callback_data: `dm:${leadId}` }],
-        ],
-    };
+// buyerSub: xaridor Telegram obunachisi bo'lsa — "Mijozga yubor" tugmasi (ruxsat-gate).
+function matchCardKeyboard(leadId: number, buyerSub?: { subscriber: boolean; sent: boolean }): { inline_keyboard: { text: string; callback_data: string }[][] } {
+    const rows: { text: string; callback_data: string }[][] = [
+        [{ text: "📞 Bog'landim", callback_data: `ld:${leadId}:c` }, { text: "👁 Ko'rsatuv", callback_data: `ld:${leadId}:v` }],
+        [{ text: "🤝 Kelishildi", callback_data: `ld:${leadId}:k` }, { text: "✅ Yopildi", callback_data: `ld:${leadId}:z` }],
+        [{ text: "❌ Mos emas", callback_data: `ld:${leadId}:x` }],
+        [{ text: "✍️ Murojaat yoz", callback_data: `dm:${leadId}` }],
+    ];
+    if (buyerSub?.subscriber) {
+        rows.push([{ text: buyerSub.sent ? "✅ Mijozga yuborilgan" : "📨 Mijozga yubor", callback_data: `bs:${leadId}` }]);
+    }
+    return { inline_keyboard: rows };
 }
 
 // Mos juftliklarни KARTA sifatida yuboradi (har biri holat belgisi + tugmalar bilan).
@@ -576,7 +579,7 @@ export async function sendMatchCards(
     }
     const leads = await prisma.realtorLead.findMany({
         where: { OR: consider.map((m) => ({ listingId: m.listing.id, buyerId: m.buyer.id })) },
-        select: { id: true, listingId: true, buyerId: true, status: true },
+        select: { id: true, listingId: true, buyerId: true, status: true, sentToBuyerAt: true },
     });
     const lmap = new Map(leads.map((L) => [`${L.listingId}|${L.buyerId}`, L]));
     const active = consider.filter((m) => {
@@ -597,22 +600,23 @@ export async function sendMatchCards(
                 where: { listingId_buyerId: { listingId: m.listing.id, buyerId: m.buyer.id } },
                 create: { listingId: m.listing.id, buyerId: m.buyer.id },
                 update: {},
-                select: { id: true, status: true },
+                select: { id: true, status: true, sentToBuyerAt: true },
             });
-            L = { id: created.id, listingId: m.listing.id, buyerId: m.buyer.id, status: created.status };
+            L = { id: created.id, listingId: m.listing.id, buyerId: m.buyer.id, status: created.status, sentToBuyerAt: created.sentToBuyerAt };
         }
+        const buyerSub = { subscriber: !!m.buyer.telegramChatId && !m.buyer.subPaused, sent: !!L.sentToBuyerAt };
         await tg("sendMessage", {
             chat_id: chatId,
             text: matchCardText(m.listing, m.buyer, m.reasons, m.score, L.status),
             parse_mode: "HTML",
             disable_web_page_preview: true,
-            reply_markup: matchCardKeyboard(L.id),
+            reply_markup: matchCardKeyboard(L.id, buyerSub),
         });
     }
     return shown.length;
 }
 
-interface TgCallbackQuery { id: string; from?: { id: number }; data?: string; message?: { message_id: number; chat: { id: number } } }
+interface TgCallbackQuery { id: string; from?: { id: number; first_name?: string; username?: string }; data?: string; message?: { message_id: number; chat: { id: number } } }
 
 // Inline tugma bosilganda — leadни yangilaydi, toast ko'rsatadi, kartani qayta chizadi.
 export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
@@ -620,9 +624,9 @@ export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
     if (!mm) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
     const leadId = parseInt(mm[1], 10);
     const status = CODE_STATUS[mm[2]];
-    let lead: { listingId: string; buyerId: string } | null = null;
+    let lead: { listingId: string; buyerId: string; sentToBuyerAt: Date | null } | null = null;
     try {
-        lead = await prisma.realtorLead.update({ where: { id: leadId }, data: { status }, select: { listingId: true, buyerId: true } });
+        lead = await prisma.realtorLead.update({ where: { id: leadId }, data: { status }, select: { listingId: true, buyerId: true, sentToBuyerAt: true } });
     } catch { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Topilmadi" }); return; }
     await tg("answerCallbackQuery", { callback_query_id: cq.id, text: `Belgilandi: ${STATUS_LABEL[status]}` });
 
@@ -641,11 +645,12 @@ export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
         return;
     }
     const r = scoreMatch(l, b);
+    const buyerSub = { subscriber: !!b.telegramChatId && !b.subPaused, sent: !!lead.sentToBuyerAt };
     await tg("editMessageText", {
         chat_id: msg.chat.id, message_id: msg.message_id,
         text: matchCardText(l, b, r?.reasons ?? [], r?.score ?? 0, status),
         parse_mode: "HTML", disable_web_page_preview: true,
-        reply_markup: DONE_STATUSES.has(status) ? { inline_keyboard: [] } : matchCardKeyboard(leadId),
+        reply_markup: DONE_STATUSES.has(status) ? { inline_keyboard: [] } : matchCardKeyboard(leadId, buyerSub),
     });
 }
 
@@ -735,10 +740,50 @@ export async function handleDraftCallback(cq: TgCallbackQuery): Promise<void> {
     }
 }
 
-// Barcha inline tugma bosilishlarini yo'naltiradi (lead holati / murojaat loyihasi).
+// ── Obunachi mijozga e'lon yuborish (rieltor "Mijozga yubor" bosganda) ──
+// Mijozga sotuvchi telefoni/link BERILMAYDI (rieltor brokerligini saqlash) — faqat e'lon tavsifi.
+function buyerListingText(l: RealtorListing): string {
+    const lbits = [priceBit(l)];
+    if (l.rooms != null) lbits.push(`${l.rooms} xona`);
+    if (l.areaM2 != null) lbits.push(`${l.areaM2} m²`);
+    if (l.floor) lbits.push(`${esc(l.floor)} qavat`);
+    return [
+        "🏘 <b>Sizning talabingizga mos e'lon</b>",
+        `${typeIcon(l.propertyType)} <b>${esc(l.propertyType || "mulk")} · ${esc(l.district || "")}</b>${dealTag(l.dealType)}`,
+        lbits.join(" · "),
+        "",
+        "Qiziqsangiz shu yerga <b>\"Ha\"</b> deb yozing — rieltorimiz siz bilan bog'lanadi.",
+    ].filter(Boolean).join("\n");
+}
+
+export async function handleBuyerSend(cq: TgCallbackQuery): Promise<void> {
+    const mm = (cq.data || "").match(/^bs:(\d+)$/);
+    if (!mm) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
+    const leadId = parseInt(mm[1], 10);
+    const lead = await prisma.realtorLead.findUnique({ where: { id: leadId }, select: { listingId: true, buyerId: true, sentToBuyerAt: true } });
+    if (!lead) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Topilmadi" }); return; }
+    if (lead.sentToBuyerAt) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Allaqachon yuborilgan" }); return; }
+    const [l, b] = await Promise.all([
+        prisma.realtorListing.findUnique({ where: { id: lead.listingId } }),
+        prisma.realtorBuyer.findUnique({ where: { id: lead.buyerId } }),
+    ]);
+    if (!l || !b) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "E'lon/mijoz topilmadi" }); return; }
+    if (!b.telegramChatId || b.subPaused) { await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Mijoz obuna emas" }); return; }
+
+    await tg("sendMessage", { chat_id: b.telegramChatId, text: buyerListingText(l), parse_mode: "HTML", disable_web_page_preview: true });
+    if (l.photos && l.photos.length) await tg("sendPhoto", { chat_id: b.telegramChatId, photo: l.photos[0] });
+    await prisma.realtorLead.update({ where: { id: leadId }, data: { sentToBuyerAt: new Date() } });
+    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Mijozga yuborildi ✅" });
+
+    const msg = cq.message;
+    if (msg) await tg("editMessageReplyMarkup", { chat_id: msg.chat.id, message_id: msg.message_id, reply_markup: matchCardKeyboard(leadId, { subscriber: true, sent: true }) });
+}
+
+// Barcha inline tugma bosilishlarini yo'naltiradi (lead holati / murojaat / mijozga yuborish).
 export async function handleBotCallback(cq: TgCallbackQuery): Promise<void> {
     const data = cq.data || "";
     if (data.startsWith("ld:")) return handleLeadCallback(cq);
+    if (data.startsWith("bs:")) return handleBuyerSend(cq);
     if (data.startsWith("dm")) return handleDraftCallback(cq);
     await tg("answerCallbackQuery", { callback_query_id: cq.id });
 }
@@ -767,6 +812,204 @@ export async function buildPipeline(): Promise<string> {
         return `${i + 1}. ${STATUS_LABEL[L.status]} — ${esc(li)} ↔ ${esc(bi)}${bphone}`;
     }).join("\n");
     return `📋 <b>Faol bitimlar: ${leads.length}</b>\n${rows}`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// XARIDOR OBUNASI (self-serve) — oq ro'yxatda bo'lmagan foydalanuvchi = potensial xaridor.
+// Mijoz botni START qilib, talabini tugmalar bilan tanlaydi (mulk → deal → valyuta → tuman →
+// byudjet → xona). Bot RealtorBuyer yozuvini (telegramChatId bo'yicha) yaratadi/yangilaydi.
+// requestedAt != null = obuna tugagan belgisi. Mos e'lon chiqsa rieltor kartada "Mijozga yubor".
+// ══════════════════════════════════════════════════════════════════
+
+const SUB_WELCOME =
+    "🏘 <b>Uy qidiryapsizmi?</b>\n" +
+    "Bir necha savolga javob bering — talabingizga mos e'lon chiqqanda rieltorimiz sizga yuboradi.\n\n" +
+    "Qanday mulk kerak?";
+
+const SUB_TYPES: [string, string][] = [["kvartira", "🏢 Kvartira"], ["uy", "🏠 Uy/Hovli"], ["tijorat", "🏬 Tijorat"], ["yer", "🏞 Yer"]];
+const SUB_DISTRICTS: string[] = [
+    "Chilonzor", "Yunusobod", "Mirzo Ulug'bek", "Yashnobod", "Sergeli", "Yakkasaroy",
+    "Shayxontohur", "Olmazor", "Uchtepa", "Bektemir", "Mirobod", "Yangihayot", "Toshkent viloyati",
+];
+// byudjet oraliqlari: "<valyuta>:<deal>" → [label, min, max] (max=0 → yuqori chegara yo'q)
+const SUB_BUDGETS: Record<string, [string, number, number][]> = {
+    "so'm:SALE": [["500 mln gacha", 0, 500_000_000], ["500–900 mln", 500_000_000, 900_000_000], ["900 mln–1.5 mlrd", 900_000_000, 1_500_000_000], ["1.5 mlrd dan ortiq", 1_500_000_000, 0]],
+    "so'm:RENT": [["3 mln gacha", 0, 3_000_000], ["3–5 mln", 3_000_000, 5_000_000], ["5–8 mln", 5_000_000, 8_000_000], ["8 mln dan ortiq", 8_000_000, 0]],
+    "y.e:SALE": [["40 ming gacha", 0, 40_000], ["40–70 ming", 40_000, 70_000], ["70–120 ming", 70_000, 120_000], ["120 ming dan ortiq", 120_000, 0]],
+    "y.e:RENT": [["300 gacha", 0, 300], ["300–500", 300, 500], ["500–800", 500, 800], ["800 dan ortiq", 800, 0]],
+};
+
+type Kb = { inline_keyboard: { text: string; callback_data: string }[][] };
+function kb(rows: { text: string; callback_data: string }[][]): Kb { return { inline_keyboard: rows }; }
+
+function subTypeKb(): Kb {
+    const rows = SUB_TYPES.map(([k, t]) => [{ text: t, callback_data: `sub:typ:${k}` }]);
+    rows.push([{ text: "Farqi yo'q", callback_data: "sub:typ:any" }]);
+    return kb(rows);
+}
+function subDealKb(): Kb {
+    return kb([[{ text: "🏷 Sotib olaman", callback_data: "sub:deal:SALE" }, { text: "🔑 Ijaraga olaman", callback_data: "sub:deal:RENT" }]]);
+}
+function subCurKb(): Kb {
+    return kb([[{ text: "so'm", callback_data: "sub:cur:som" }, { text: "y.e ($)", callback_data: "sub:cur:ye" }]]);
+}
+function subDistrictKb(): Kb {
+    const rows: { text: string; callback_data: string }[][] = [];
+    for (let i = 0; i < SUB_DISTRICTS.length; i += 2) {
+        rows.push(SUB_DISTRICTS.slice(i, i + 2).map((d, j) => ({ text: d, callback_data: `sub:dist:${i + j}` })));
+    }
+    rows.push([{ text: "Farqi yo'q", callback_data: "sub:dist:any" }]);
+    return kb(rows);
+}
+function subBudgetKb(currency: string, deal: string): Kb {
+    const list = SUB_BUDGETS[`${currency}:${deal}`] || SUB_BUDGETS["so'm:SALE"];
+    const rows = list.map((r, i) => [{ text: r[0], callback_data: `sub:bud:${i}` }]);
+    rows.push([{ text: "Farqi yo'q", callback_data: "sub:bud:any" }]);
+    return kb(rows);
+}
+function subRoomsKb(): Kb {
+    return kb([
+        [{ text: "1", callback_data: "sub:room:1" }, { text: "2", callback_data: "sub:room:2" }, { text: "3", callback_data: "sub:room:3" }, { text: "4+", callback_data: "sub:room:4" }],
+        [{ text: "Farqi yo'q", callback_data: "sub:room:any" }],
+    ]);
+}
+function subSummaryText(b: RealtorBuyer): string {
+    const deal = b.dealType === "RENT" ? "ijaraga olaman" : "sotib olaman";
+    const cur = b.currency || "so'm";
+    const budget = (b.budgetMin != null || b.budgetMax != null)
+        ? `${money(b.budgetMin ?? 0, cur)}–${b.budgetMax ? money(b.budgetMax, cur) : "…"}`
+        : "farqi yo'q";
+    return [
+        "✅ <b>Obuna tayyor!</b> Talabingizga mos yangi e'lon chiqsa — rieltorimiz sizga yuboradi.",
+        "",
+        `Mulk turi: <b>${esc(b.propertyType || "farqi yo'q")}</b>`,
+        `Maqsad: <b>${deal}</b>`,
+        `Tuman: <b>${esc(b.district || "farqi yo'q")}</b>`,
+        `Byudjet: <b>${budget}</b>`,
+        `Xona: <b>${b.rooms != null ? b.rooms + (b.rooms >= 4 ? "+" : "") : "farqi yo'q"}</b>`,
+    ].join("\n");
+}
+function subSummaryKb(paused: boolean): Kb {
+    return kb([
+        [{ text: "✏️ O'zgartirish", callback_data: "sub:edit" }],
+        [{ text: paused ? "🔔 Davom ettirish" : "🔕 To'xtatish", callback_data: paused ? "sub:resume" : "sub:stop" }],
+    ]);
+}
+
+function subFind(chatId: number | string) {
+    return prisma.realtorBuyer.findUnique({ where: { telegramChatId: String(chatId) } });
+}
+async function subEnsure(chatId: number | string, name: string | null) {
+    await prisma.realtorBuyer.upsert({
+        where: { telegramChatId: String(chatId) },
+        create: { telegramChatId: String(chatId), name: name || undefined, currency: "so'm" },
+        update: name ? { name } : {},
+    });
+}
+function subSet(chatId: number | string, data: Prisma.RealtorBuyerUpdateInput) {
+    return prisma.realtorBuyer.update({ where: { telegramChatId: String(chatId) }, data });
+}
+
+async function subStart(chatId: number | string, name: string | null): Promise<void> {
+    const existing = await subFind(chatId);
+    if (existing?.requestedAt) {
+        await tg("sendMessage", { chat_id: chatId, text: subSummaryText(existing), parse_mode: "HTML", reply_markup: subSummaryKb(existing.subPaused) });
+        return;
+    }
+    await subEnsure(chatId, name);
+    await tg("sendMessage", { chat_id: chatId, text: SUB_WELCOME, parse_mode: "HTML", reply_markup: subTypeKb() });
+}
+
+// Rieltorlarga mijoz xabarini yetkazish (bir yo'nalishli relay).
+async function relayToRealtors(chatId: number | string, who: string, username: string | null, text: string): Promise<void> {
+    const uname = username ? ` @${esc(username)}` : "";
+    const body = `📩 <b>Mijoz xabari</b> — ${esc(who)}${uname}\n<code>id ${chatId}</code>\n\n${esc(text)}`;
+    for (const id of allowedIds()) await tg("sendMessage", { chat_id: id, text: body, parse_mode: "HTML" });
+    await tg("sendMessage", { chat_id: chatId, text: "✅ Xabaringiz rieltorga yetkazildi. Tez orada bog'lanishadi." });
+}
+
+export async function handleSubscriberMessage(
+    msg: { text?: string; from?: { id: number; first_name?: string; username?: string } },
+    chatId: number,
+): Promise<void> {
+    const text = (msg.text || "").trim();
+    const name = msg.from?.first_name || null;
+    if (text === "/start" || text === "/help") { await subStart(chatId, name); return; }
+    if (text === "/myid") { await sendMessage(chatId, `Sizning Telegram ID: <code>${msg.from?.id ?? chatId}</code>`); return; }
+    if (text === "/stop" || text === "/resume") {
+        const sub = await subFind(chatId);
+        if (!sub) { await subStart(chatId, name); return; }
+        const paused = text === "/stop";
+        await subSet(chatId, { subPaused: paused });
+        await sendMessage(chatId, paused ? "🔕 Obuna to'xtatildi. /resume bilan qayta yoqasiz." : "🔔 Obuna davom etmoqda.");
+        return;
+    }
+    if (!text) return;
+    const sub = await subFind(chatId);
+    if (!sub) { await subStart(chatId, name); return; }       // hali obuna bo'lmagan → boshlaymiz
+    await relayToRealtors(chatId, name || sub.name || "Mijoz", msg.from?.username || null, text);
+}
+
+export async function handleSubscriberCallback(cq: TgCallbackQuery): Promise<void> {
+    const data = cq.data || "";
+    const msg = cq.message;
+    if (!msg || !data.startsWith("sub:")) { await tg("answerCallbackQuery", { callback_query_id: cq.id }); return; }
+    const chatId = msg.chat.id;
+    await subEnsure(chatId, cq.from?.first_name || null);
+    const edit = (text: string, reply_markup: Kb) =>
+        tg("editMessageText", { chat_id: chatId, message_id: msg.message_id, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup });
+    const ack = (t?: string) => tg("answerCallbackQuery", { callback_query_id: cq.id, ...(t ? { text: t } : {}) });
+
+    let mm: RegExpMatchArray | null;
+    if ((mm = data.match(/^sub:typ:(\w+)$/))) {
+        await subSet(chatId, { propertyType: mm[1] === "any" ? null : mm[1] });
+        await ack(); await edit("Sotib olmoqchimisiz yoki ijaraga?", subDealKb()); return;
+    }
+    if ((mm = data.match(/^sub:deal:(SALE|RENT)$/))) {
+        await subSet(chatId, { dealType: mm[1] });
+        await ack(); await edit("Valyuta qaysi?", subCurKb()); return;
+    }
+    if ((mm = data.match(/^sub:cur:(som|ye)$/))) {
+        await subSet(chatId, { currency: mm[1] === "ye" ? "y.e" : "so'm" });
+        await ack(); await edit("Qaysi tuman?", subDistrictKb()); return;
+    }
+    if ((mm = data.match(/^sub:dist:(\d+|any)$/))) {
+        await subSet(chatId, { district: mm[1] === "any" ? null : (SUB_DISTRICTS[parseInt(mm[1], 10)] || null) });
+        await ack();
+        const s = await subFind(chatId);
+        await edit("Byudjetingiz qancha?", subBudgetKb(s?.currency || "so'm", s?.dealType || "SALE"));
+        return;
+    }
+    if ((mm = data.match(/^sub:bud:(\d+|any)$/))) {
+        if (mm[1] === "any") {
+            await subSet(chatId, { budgetMin: null, budgetMax: null });
+        } else {
+            const s = await subFind(chatId);
+            const r = (SUB_BUDGETS[`${s?.currency || "so'm"}:${s?.dealType || "SALE"}`] || [])[parseInt(mm[1], 10)];
+            if (r) await subSet(chatId, { budgetMin: r[1] || null, budgetMax: r[2] || null });
+        }
+        await ack(); await edit("Necha xonali?", subRoomsKb()); return;
+    }
+    if ((mm = data.match(/^sub:room:(\d+|any)$/))) {
+        await subSet(chatId, { rooms: mm[1] === "any" ? null : parseInt(mm[1], 10), requestedAt: new Date() });
+        await ack("Obuna tayyor ✅");
+        const s = await subFind(chatId);
+        if (s) await edit(subSummaryText(s), subSummaryKb(s.subPaused));
+        return;
+    }
+    if (data === "sub:edit") {
+        await subSet(chatId, { requestedAt: null });
+        await ack(); await edit(SUB_WELCOME, subTypeKb()); return;
+    }
+    if (data === "sub:stop" || data === "sub:resume") {
+        const paused = data === "sub:stop";
+        await subSet(chatId, { subPaused: paused });
+        await ack(paused ? "To'xtatildi" : "Davom ettirildi");
+        const s = await subFind(chatId);
+        if (s) await edit(paused ? subSummaryText(s) + "\n\n🔕 <i>Obuna to'xtatilgan.</i>" : subSummaryText(s), subSummaryKb(paused));
+        return;
+    }
+    await ack();
 }
 
 export { findMatches };

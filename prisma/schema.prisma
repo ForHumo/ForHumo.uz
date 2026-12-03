@@ -5045,6 +5045,9 @@ model RealtorBuyer {
   note         String?
   importedAt   DateTime  @default(now())
 
+  telegramChatId String? @unique            // Telegram obunachi chat id (null = CSV/Joymee); self-serve obuna
+  subPaused      Boolean @default(false)    // obunani vaqtincha to'xtatgan (xabar yuborilmaydi)
+
   @@index([propertyType, district])
 }
 
@@ -5059,6 +5062,8 @@ model RealtorLead {
   note       String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  sentToBuyerAt DateTime?                           // shu e'lon obunachi mijozga yuborilgan vaqt (dublikatsiz)
 
   @@unique([listingId, buyerId])
   @@index([status])
