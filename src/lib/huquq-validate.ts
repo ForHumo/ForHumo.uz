@@ -18,8 +18,20 @@ export function parseAskBody(body: unknown): { ok: true; messages: ChatMsg[] } |
   return { ok: true, messages: msgs };
 }
 
-// Murojaat yozish: suhbat tarixi /ask bilan bir xil qoidada.
-export const parseDraftBody = parseAskBody;
+// Murojaat yozish: ilova tarixi Humo AI javobi bilan tugaydi (route o'z buyrug'ini qo'shadi),
+// shuning uchun oxirgi xabar model bo'lishi mumkin; kamida bitta foydalanuvchi xabari shart.
+export function parseDraftBody(body: unknown): { ok: true; messages: ChatMsg[] } | { ok: false } {
+  const raw = (body as { messages?: unknown } | null)?.messages;
+  if (!Array.isArray(raw)) return { ok: false };
+  const msgs: ChatMsg[] = raw
+    .filter((m): m is { role: unknown; text: unknown } => !!m && typeof m === "object")
+    .filter(m => (m.role === "user" || m.role === "model") && typeof m.text === "string" && m.text.trim() !== "")
+    .map(m => ({ role: m.role as ChatMsg["role"], text: (m.text as string).slice(0, MAX_LEN) }))
+    .slice(-MAX_MSGS);
+  while (msgs.length && msgs[0].role === "model") msgs.shift();
+  if (!msgs.some(m => m.role === "user")) return { ok: false };
+  return { ok: true, messages: msgs };
+}
 
 const REVIEW_MAX = 8000;
 

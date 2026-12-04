@@ -24,7 +24,9 @@ export async function POST(req: Request) {
       [{ role: "user", text: `AI_MATNI:\n${parsed.aiBody}\n\nFOYDALANUVCHI_MATNI:\n${parsed.userBody}` }],
       { system: HUQUQ_REVIEW_PROMPT, temperature: 0.2, json: true },
     );
-    return NextResponse.json(buildReview(raw, parsed.userBody), { headers: NO_STORE });
+    const out = buildReview(raw, parsed.userBody);
+    if (!out) return fail(503, "AI_UNAVAILABLE");
+    return NextResponse.json(out, { headers: NO_STORE });
   } catch {
     return fail(503, "AI_UNAVAILABLE");
   }

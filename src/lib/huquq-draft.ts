@@ -40,7 +40,6 @@ ${PLACEHOLDER_RULES}
 "fixedBody" — foydalanuvchi matnining xavflar tuzatilgan to'liq varianti (uning qolgan o'zgarishlarini saqla).
 Faqat JSON qaytar: {"risks":[{"quote":"<foydalanuvchi matnidagi aynan jumla>","reason":"<nega xavfli, 1-2 jumla>","fix":"<o'rniga nima yozish>"}],"fixedBody":"..."}`;
 
-const DRAFT_FALLBACK = "Murojaat matnini hozir tayyorlay olmadim. Birozdan keyin qayta urining.";
 const BODY_MAX = 8000;
 const SHORT_MAX = 300;
 const NOTES_MAX = 5;
@@ -66,12 +65,11 @@ const str = (v: unknown, max: number) => normalizePlaceholders(String(v ?? "").t
 const strList = (v: unknown, max: number) =>
   (Array.isArray(v) ? v : []).map(x => String(x ?? "").trim()).filter(Boolean).slice(0, max);
 
-export function buildDraft(raw: unknown, allowedOrganIds: string[]): HuquqDraft {
+/** Buzuq/bo'sh AI javobida null — route 503 qaytaradi, ilova xato ko'rsatadi (hujjat sifatida saqlanmaydi). */
+export function buildDraft(raw: unknown, allowedOrganIds: string[]): HuquqDraft | null {
   const obj = parseObj(raw);
   const body = obj ? str(obj.body, BODY_MAX) : "";
-  if (!obj || !body) {
-    return { docType: "murojaat", title: "", addressee: "", body: DRAFT_FALLBACK, organIds: [], selfCheck: { ok: false, notes: [] } };
-  }
+  if (!obj || !body) return null;
   const docType = (DOC_TYPES as readonly string[]).includes(String(obj.docType)) ? (obj.docType as DocType) : "murojaat";
   const allowed = new Set(allowedOrganIds);
   const organIds = [...new Set(strList(obj.organIds, 10))].filter(id => allowed.has(id));
@@ -86,10 +84,11 @@ export function buildDraft(raw: unknown, allowedOrganIds: string[]): HuquqDraft 
   };
 }
 
-export function buildReview(raw: unknown, originalBody: string): HuquqReview {
+/** Buzuq AI javobida null — "xavf yo'q" deb o'tkazilmaydi, route 503 qaytaradi. */
+export function buildReview(raw: unknown, originalBody: string): HuquqReview | null {
   const obj = parseObj(raw);
-  if (!obj) return { risks: [], fixedBody: originalBody };
-  const risks = (Array.isArray(obj.risks) ? obj.risks : [])
+  if (!obj || !Array.isArray(obj.risks)) return null;
+  const risks = (obj.risks as unknown[])
     .filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
     .map(r => ({ quote: str(r.quote, SHORT_MAX * 2), reason: str(r.reason, SHORT_MAX * 2), fix: str(r.fix, SHORT_MAX * 2) }))
     .filter(r => r.quote)

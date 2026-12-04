@@ -35,7 +35,9 @@ export async function POST(req: Request) {
         json: true,
       },
     );
-    return NextResponse.json(buildDraft(raw, organs.map(o => o.id)), { headers: NO_STORE });
+    const out = buildDraft(raw, organs.map(o => o.id));
+    if (!out) return fail(503, "AI_UNAVAILABLE");
+    return NextResponse.json(out, { headers: NO_STORE });
   } catch {
     return fail(503, "AI_UNAVAILABLE");
   }
