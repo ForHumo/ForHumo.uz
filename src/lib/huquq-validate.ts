@@ -17,3 +17,16 @@ export function parseAskBody(body: unknown): { ok: true; messages: ChatMsg[] } |
   if (!last || last.role !== "user" || !last.text.trim()) return { ok: false };
   return { ok: true, messages: msgs };
 }
+
+// Murojaat yozish: suhbat tarixi /ask bilan bir xil qoidada.
+export const parseDraftBody = parseAskBody;
+
+const REVIEW_MAX = 8000;
+
+export function parseReviewBody(body: unknown): { ok: true; aiBody: string; userBody: string } | { ok: false } {
+  const b = body as { aiBody?: unknown; userBody?: unknown } | null;
+  const ai = typeof b?.aiBody === "string" ? b.aiBody.trim() : "";
+  const user = typeof b?.userBody === "string" ? b.userBody.trim() : "";
+  if (!ai || !user) return { ok: false };
+  return { ok: true, aiBody: ai.slice(0, REVIEW_MAX), userBody: user.slice(0, REVIEW_MAX) };
+}
