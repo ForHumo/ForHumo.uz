@@ -11,6 +11,9 @@ describe("publicCatalog", () => {
     }
     expect(pub.organs.map(o => o.id)).toEqual(expect.arrayContaining(["pm", "my"]));
   });
+  it("my.gov.uz MyGov ilovasida ochiladi (Play Store'da tasdiqlangan paket)", () => {
+    expect(CATALOG.find(o => o.id === "my")?.androidPackage).toBe("uz.uzinfocom.mygov");
+  });
   it("id'lar takrorlanmaydi", () => {
     const ids = CATALOG.map(o => o.id);
     expect(new Set(ids).size).toBe(ids.length);

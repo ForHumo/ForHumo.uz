@@ -19,7 +19,8 @@ export interface HuquqReview {
   fixedBody: string;
 }
 
-const PLACEHOLDER_RULES = `Shaxsiy ma'lumot o'rniga FAQAT shu joy egalarini yoz: [F.I.Sh.], [Manzil], [Telefon], [sana], [Tashkilot nomi], [lavozim], [Rahbar F.I.Sh.], [summa]. Boshqa ism, raqam yoki manzil o'ylab topma.
+const PLACEHOLDER_RULES = `Shaxsiy ma'lumot o'rniga FAQAT shu joy egalarini yoz: [F.I.Sh.], [Manzil], [Telefon], [sana], [muddat], [Tashkilot nomi], [lavozim], [Rahbar F.I.Sh.], [summa]. Boshqa ism, raqam yoki manzil o'ylab topma.
+[sana] faqat hujjat yozilgan kun (imzo yonida). To'lov, javob yoki ijro muddati uchun doim [muddat] yoz — [sana]ni muddat sifatida ishlatma.
 [F.I.Sh.] faqat murojaat egasining (yozuvchining) ismi. Qabul qiluvchi rahbar yoki mansabdor ismi uchun doim [Rahbar F.I.Sh.] yoz — bir joy egasini ikki xil odam uchun ishlatma.
 Matnda [ISM_1], [TELEFON_1] kabi belgilar bo'lsa, ularni ochma va o'zgartirma.`;
 

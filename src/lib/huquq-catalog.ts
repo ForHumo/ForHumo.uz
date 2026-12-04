@@ -16,7 +16,7 @@ export interface CatalogOrgan {
   source: string;
 }
 
-export const CATALOG_VERSION = "2026-12-04";
+export const CATALOG_VERSION = "2026-12-04b";
 
 export const CATALOG: CatalogOrgan[] = [
   {
@@ -33,6 +33,8 @@ export const CATALOG: CatalogOrgan[] = [
     name: "Yagona interaktiv davlat xizmatlari portali (my.gov.uz)",
     kind: "portal",
     url: "https://my.gov.uz",
+    // Play Store: "MyGov: Davlat xizmatlari" (Uzinfocom), 2026-12-04 tekshirildi.
+    androidPackage: "uz.uzinfocom.mygov",
     topics: ["davlat xizmatlari", "ariza"],
     verifiedAt: "2026-12-04",
     source: "https://my.gov.uz",

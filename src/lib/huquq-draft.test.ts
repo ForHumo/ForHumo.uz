@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildDraft, buildReview, normalizePlaceholders } from "./huquq-draft";
+import { buildDraft, buildReview, normalizePlaceholders, HUQUQ_DRAFT_PROMPT, HUQUQ_REVIEW_PROMPT } from "./huquq-draft";
 import { parseDraftBody, parseReviewBody } from "./huquq-validate";
 
 const ok = {
@@ -77,5 +77,15 @@ describe("parseDraftBody / parseReviewBody", () => {
     const r = parseReviewBody({ aiBody: "a", userBody: "x".repeat(9000) });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.userBody.length).toBe(8000);
+  });
+});
+
+describe("joy egalari qoidalari", () => {
+  it("[sana] faqat hujjat sanasi, to'lov/ijro muddati uchun alohida [muddat]", () => {
+    // Qurilma [sana]ni bugungi kun bilan to'ldiradi — muddat uchun ishlatilsa "bugungacha to'lang" bo'lib qoladi.
+    for (const p of [HUQUQ_DRAFT_PROMPT, HUQUQ_REVIEW_PROMPT]) {
+      expect(p).toContain("[muddat]");
+      expect(p).toMatch(/\[sana\][^\n]*faqat[^\n]*hujjat/);
+    }
   });
 });
