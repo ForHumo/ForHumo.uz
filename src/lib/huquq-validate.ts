@@ -42,3 +42,18 @@ export function parseReviewBody(body: unknown): { ok: true; aiBody: string; user
   if (!ai || !user) return { ok: false };
   return { ok: true, aiBody: ai.slice(0, REVIEW_MAX), userBody: user.slice(0, REVIEW_MAX) };
 }
+
+// Tezkor xabar: qurilmada qayta kodlangan JPEG (base64, ~1MB gacha) va/yoki qisqa izoh.
+const IMAGE_MAX = 1_500_000;
+const TEXT_MAX = 2000;
+const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export function parseAnalyzeBody(body: unknown): { ok: true; image: string | null; text: string } | { ok: false } {
+  const b = body as { image?: unknown; text?: unknown } | null;
+  if (!b || typeof b !== "object") return { ok: false };
+  const image = typeof b.image === "string" && b.image ? b.image : null;
+  if (image && (image.length > IMAGE_MAX || !B64.test(image))) return { ok: false };
+  const text = typeof b.text === "string" ? b.text.trim().slice(0, TEXT_MAX) : "";
+  if (!image && !text) return { ok: false };
+  return { ok: true, image, text };
+}

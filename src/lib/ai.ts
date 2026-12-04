@@ -132,6 +132,12 @@ export async function aiVisionJSON<T>(prompt: string, imageUrl: string | null, o
     return parseJson<T>(txt);
 }
 
+// Vision: inline rasm(lar) (base64) + matn → xom javob. URL fetch yo'q (maxfiy oqimlar uchun).
+export async function aiVisionInline(prompt: string, images: { mime_type: string; data: string }[], opts: GenOpts = {}): Promise<string> {
+    const parts: Part[] = [{ text: prompt }, ...images.map(img => ({ inline_data: img }))];
+    return generate(parts, opts);
+}
+
 // Faylni (PDF/rasm) URL'dan olib Gemini inline formatiga o'tkazadi (document understanding).
 export async function fetchFileInline(url: string, maxBytes = 15_000_000): Promise<{ mime_type: string; data: string } | null> {
     try {

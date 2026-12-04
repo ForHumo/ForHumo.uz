@@ -29,4 +29,7 @@ describe("kind bo'yicha limit", () => {
     expect(limitFor("draft")).toBe(20);
     expect(limitFor("review")).toBe(20);
   });
+  it("tezkor xabar tahlili 20", () => {
+    expect(limitFor("analyze")).toBe(20);
+  });
 });
