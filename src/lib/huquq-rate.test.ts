@@ -21,3 +21,12 @@ describe("umumiy kunlik chegara", () => {
     expect(globalBucketKey("2026-12-03")).toBe("global:ask:2026-12-03");
   });
 });
+
+import { limitFor } from "./huquq-rate";
+describe("kind bo'yicha limit", () => {
+  it("ask 60, draft va review 20", () => {
+    expect(limitFor("ask")).toBe(60);
+    expect(limitFor("draft")).toBe(20);
+    expect(limitFor("review")).toBe(20);
+  });
+});
