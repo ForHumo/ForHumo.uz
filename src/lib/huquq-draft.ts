@@ -19,7 +19,8 @@ export interface HuquqReview {
   fixedBody: string;
 }
 
-const PLACEHOLDER_RULES = `Shaxsiy ma'lumot o'rniga FAQAT shu joy egalarini yoz: [F.I.Sh.], [Manzil], [Telefon], [sana], [Tashkilot nomi], [lavozim], [summa]. Boshqa ism, raqam yoki manzil o'ylab topma.
+const PLACEHOLDER_RULES = `Shaxsiy ma'lumot o'rniga FAQAT shu joy egalarini yoz: [F.I.Sh.], [Manzil], [Telefon], [sana], [Tashkilot nomi], [lavozim], [Rahbar F.I.Sh.], [summa]. Boshqa ism, raqam yoki manzil o'ylab topma.
+[F.I.Sh.] faqat murojaat egasining (yozuvchining) ismi. Qabul qiluvchi rahbar yoki mansabdor ismi uchun doim [Rahbar F.I.Sh.] yoz — bir joy egasini ikki xil odam uchun ishlatma.
 Matnda [ISM_1], [TELEFON_1] kabi belgilar bo'lsa, ularni ochma va o'zgartirma.`;
 
 export const HUQUQ_DRAFT_PROMPT = `Sen "Humo AI" — Huquqim ilovasida fuqaroga rasmiy murojaat (talabnoma, ariza, shikoyat) yozib beruvchi yordamchisan.
