@@ -18,8 +18,8 @@ export interface EvidenceStore {
   deleteEvidence(id: string): Promise<void>;
   getChunk(evidenceId: string, seq: number): Promise<ChunkRow | null>;
   listChunks(evidenceId: string): Promise<ChunkRow[]>;
-  /** false = shu (evidenceId, seq) allaqachon bor (parallel so'rov). */
-  insertChunk(row: ChunkRow): Promise<boolean>;
+  /** Qatorni yozadi VA seyf hajmini row.size'ga oshiradi (atomik). false = shu (evidenceId, seq) allaqachon bor — hech narsa o'zgarmaydi. */
+  insertChunk(row: ChunkRow, vaultId: string): Promise<boolean>;
   putBlob(evidenceId: string, seq: number, bytes: Uint8Array): Promise<string>;
   readBlob(url: string): Promise<Uint8Array>;
   deleteBlobs(urls: string[]): Promise<void>;
@@ -49,7 +49,13 @@ export function memoryStore(): EvidenceStore {
     async deleteEvidence(id) { evs.delete(id); for (const k of [...chunks.keys()]) if (k.startsWith(`${id}#`)) chunks.delete(k); },
     async getChunk(e, s) { return chunks.get(ck(e, s)) ?? null; },
     async listChunks(e) { return [...chunks.values()].filter(c => c.evidenceId === e).sort((a, b) => a.seq - b.seq); },
-    async insertChunk(row) { const k = ck(row.evidenceId, row.seq); if (chunks.has(k)) return false; chunks.set(k, row); return true; },
+    async insertChunk(row, vaultId) {
+      const k = ck(row.evidenceId, row.seq);
+      if (chunks.has(k)) return false;
+      chunks.set(k, row);
+      const v = vaults.get(vaultId); if (v) v.bytes += row.size;
+      return true;
+    },
     async putBlob(e, s, b) { const url = `mem://${e}/${s}/${++n}`; blobs.set(url, b); return url; },
     async readBlob(url) { const b = blobs.get(url); if (!b) throw new Error("blob"); return b; },
     async deleteBlobs(urls) { for (const u of urls) blobs.delete(u); },
@@ -95,14 +101,21 @@ export function prismaBlobStore(): EvidenceStore {
     async listChunks(evidenceId) {
       return (await (await db()).huquqEvidenceChunk.findMany({ where: { evidenceId }, orderBy: { seq: "asc" } })).map(toChunk);
     },
-    async insertChunk(row) {
-      try {
-        await (await db()).huquqEvidenceChunk.create({ data: { ...row, receivedAt: new Date(row.receivedAt) } });
-        return true;
-      } catch (e) {
-        if ((e as { code?: string }).code === "P2002") return false;
-        throw e;
-      }
+    async insertChunk(row, vaultId) {
+      // Bitta so'rov (CTE): qator ON CONFLICT DO NOTHING + faqat yozilgan bo'lsa seyf hajmi. Uzoq DB'ga 1 round-trip.
+      const p = await db();
+      const r = await p.$queryRaw<{ n: number }[]>`
+        WITH ins AS (
+          INSERT INTO "HuquqEvidenceChunk" ("evidenceId", "seq", "blobUrl", "size", "sha256", "receivedAt", "prev", "sig", "keyId")
+          VALUES (${row.evidenceId}, ${row.seq}, ${row.blobUrl}, ${row.size}, ${row.sha256}, ${row.receivedAt}::timestamptz AT TIME ZONE 'UTC', ${row.prev}, ${row.sig}, ${row.keyId})
+          ON CONFLICT ("evidenceId", "seq") DO NOTHING
+          RETURNING "size"
+        ), upd AS (
+          UPDATE "HuquqVault" SET "bytes" = "bytes" + (SELECT "size" FROM ins) WHERE "id" = ${vaultId} AND EXISTS (SELECT 1 FROM ins)
+          RETURNING 1
+        )
+        SELECT (SELECT count(*) FROM ins)::int AS n`;
+      return (r[0]?.n ?? 0) > 0;
     },
     async putBlob(evidenceId, seq, bytes) {
       const { put } = await blob();

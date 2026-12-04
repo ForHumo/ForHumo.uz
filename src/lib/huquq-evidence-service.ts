@@ -2,7 +2,7 @@
 // Akkaunt yo'q: seyf = vaultId + sha256(vaultAuth). Server kontentni ko'rmaydi (zero-knowledge).
 import type { KeyObject } from "node:crypto";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { EvidenceStore, VaultRow } from "./huquq-evidence-store";
+import type { ChunkRow, EvidenceStore, VaultRow } from "./huquq-evidence-store";
 import {
   CHUNKS_PER_DAY, MAX_CHUNK_BYTES, VAULT_ID_RE, VAULT_MAX_BYTES,
   hashAuth, receiptHash, sha256OfBytes, signReceipt, type Receipt,
@@ -68,41 +68,75 @@ async function owned(store: EvidenceStore, vault: VaultRow, id: string) {
 
 const stripUrl = ({ blobUrl: _u, ...r }: Receipt & { blobUrl: string }): Receipt => r;
 
+type ChunkKey = { privateKey: KeyObject; keyId: string };
+const defaultSecret = () => process.env.HUQUQ_RATE_SECRET ?? process.env.NEXTAUTH_SECRET ?? "";
+
 export async function putChunk(
-  store: EvidenceStore, vault: VaultRow, id: string, seq: number, bytes: Uint8Array, key: { privateKey: KeyObject; keyId: string },
-  secret = process.env.HUQUQ_RATE_SECRET ?? process.env.NEXTAUTH_SECRET ?? "",
+  store: EvidenceStore, vault: VaultRow, id: string, seq: number, bytes: Uint8Array, key: ChunkKey, secret = defaultSecret(),
 ): Promise<{ ok: true; receipt: Receipt } | Fail> {
   if (!Number.isInteger(seq) || seq < 0 || seq > 1_000_000) return fail("BAD_INPUT");
-  if (!(await owned(store, vault, id))) return fail("NOT_FOUND");
+  const [ev, existing, prevRow] = await readChunkState(store, id, seq);
+  return putChunkCore(store, vault, ev, existing, prevRow, id, seq, bytes, key, secret);
+}
+
+/**
+ * Tez yo'l (prod route): seyf auth va bo'lak holatini BITTA parallel bosqichda o'qiydi.
+ * Funksiya DB'dan uzoq regionda ishlaydi — har ketma-ket so'rov ~yuzlab ms, shuning uchun bosqichlar soni muhim.
+ * Javob faqat auth tekshirilgandan keyin boshqa ma'lumotga bog'liq bo'ladi (mavjudlik sizib chiqmaydi).
+ */
+export async function putChunkAuthed(
+  store: EvidenceStore, vaultId: string | null, auth: string | null, id: string, seq: number, bytes: Uint8Array, key: ChunkKey,
+  secret = defaultSecret(),
+): Promise<{ ok: true; receipt: Receipt } | Fail> {
+  if (!vaultId || !auth || !VAULT_ID_RE.test(vaultId)) return fail("BAD_AUTH");
+  const okSeq = Number.isInteger(seq) && seq >= 0 && seq <= 1_000_000;
+  const [v, state] = await Promise.all([store.getVault(vaultId), okSeq ? readChunkState(store, id, seq) : null]);
+  if (!v || !sameHash(v.authHash, hashAuth(auth))) return fail("BAD_AUTH");
+  if (!state) return fail("BAD_INPUT");
+  return putChunkCore(store, v, state[0], state[1], state[2], id, seq, bytes, key, secret);
+}
+
+function readChunkState(store: EvidenceStore, id: string, seq: number) {
+  return Promise.all([
+    store.getEvidence(id),
+    store.getChunk(id, seq),
+    seq > 0 ? store.getChunk(id, seq - 1) : Promise.resolve(null),
+  ]);
+}
+
+async function putChunkCore(
+  store: EvidenceStore, vault: VaultRow, ev: Awaited<ReturnType<EvidenceStore["getEvidence"]>>,
+  existing: ChunkRow | null, prevRow: ChunkRow | null,
+  id: string, seq: number, bytes: Uint8Array, key: ChunkKey, secret: string,
+): Promise<{ ok: true; receipt: Receipt } | Fail> {
+  if (!ev || ev.vaultId !== vault.id) return fail("NOT_FOUND");
   if (bytes.length === 0) return fail("BAD_INPUT");
   if (bytes.length > MAX_CHUNK_BYTES) return fail("TOO_LARGE");
   const sha256 = sha256OfBytes(bytes);
 
   // Qayta yuborish (javob yo'qolgan bo'lsa): o'sha kvitansiya, hajm qayta sanalmaydi.
-  const existing = await store.getChunk(id, seq);
   if (existing) return existing.sha256 === sha256 ? { ok: true, receipt: stripUrl(existing) } : fail("CONFLICT");
-
-  const prevRow = seq > 0 ? await store.getChunk(id, seq - 1) : null;
   if (seq > 0 && !prevRow) return fail("OUT_OF_ORDER");
   if (vault.bytes + bytes.length > VAULT_MAX_BYTES) return fail("QUOTA");
 
   const day = tashkentDay();
   const dayKey = `ev:${createHmac("sha256", secret).update(`${vault.id}:${day}`).digest("hex")}`;
-  if ((await store.bumpDay(dayKey, day)) > CHUNKS_PER_DAY) return fail("RATE");
+  // Limit hisobi va blob yozish parallel; limit oshsa blob darhol o'chiriladi.
+  const [count, blobUrl] = await Promise.all([store.bumpDay(dayKey, day), store.putBlob(id, seq, bytes)]);
+  if (count > CHUNKS_PER_DAY) { await store.deleteBlobs([blobUrl]); return fail("RATE"); }
 
-  const blobUrl = await store.putBlob(id, seq, bytes);
   const receipt = signReceipt({
     evidenceId: id, seq, sha256, size: bytes.length, receivedAt: new Date().toISOString(),
     prev: prevRow ? receiptHash(stripUrl(prevRow)) : null, keyId: key.keyId,
   }, key.privateKey);
 
-  if (!(await store.insertChunk({ ...receipt, blobUrl }))) {
+  // Qator + seyf hajmi bitta atomik yozuvda.
+  if (!(await store.insertChunk({ ...receipt, blobUrl }, vault.id))) {
     // Parallel so'rov ulgurdi: bizning blob ortiqcha, g'olib qatorni qaytaramiz.
     await store.deleteBlobs([blobUrl]);
     const won = await store.getChunk(id, seq);
     return won && won.sha256 === sha256 ? { ok: true, receipt: stripUrl(won) } : fail("CONFLICT");
   }
-  await store.addVaultBytes(vault.id, bytes.length);
   return { ok: true, receipt };
 }
 

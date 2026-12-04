@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { memoryStore, type EvidenceStore } from "./huquq-evidence-store";
-import { openVault, createEvidence, putChunk, listEvidence, getChunk, deleteEvidence, deleteVault, authVault } from "./huquq-evidence-service";
+import { openVault, createEvidence, putChunk, putChunkAuthed, listEvidence, getChunk, deleteEvidence, deleteVault, authVault } from "./huquq-evidence-service";
 import { receiptKeyPair, verifyReceipt, receiptHash, sha256OfBytes } from "./huquq-evidence";
 
 const V = "0123456789abcdef0123456789abcdef";
@@ -122,5 +122,27 @@ describe("ro'yxat va o'chirish", () => {
     const v = await vault();
     expect(await createEvidence(store, v, { id: EID(), kind: "x" as "audio", wrappedKey: "AAAA", meta: "BBBB" })).toEqual({ ok: false, code: "BAD_INPUT" });
     expect(await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "A".repeat(4100) })).toEqual({ ok: false, code: "BAD_INPUT" });
+  });
+});
+
+describe("putChunkAuthed (auth + bo'lak bitta bosqichda)", () => {
+  test("noto'g'ri auth → BAD_AUTH, bo'lak yozilmaydi", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    expect(await putChunkAuthed(store, V, "boshqa-uzun-auth-qiymat", id, 0, bytes(10), key)).toEqual({ ok: false, code: "BAD_AUTH" });
+    expect(await putChunkAuthed(store, null, AUTH, id, 0, bytes(10), key)).toEqual({ ok: false, code: "BAD_AUTH" });
+    expect(await store.getChunk(id, 0)).toBeNull();
+  });
+  test("to'g'ri auth → zanjirli kvitansiya, seyf hajmi bir marta oshadi (qayta yuborishda ham)", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const a = await putChunkAuthed(store, V, AUTH, id, 0, bytes(10), key);
+    const b = await putChunkAuthed(store, V, AUTH, id, 1, bytes(20, 2), key);
+    const again = await putChunkAuthed(store, V, AUTH, id, 1, bytes(20, 2), key);
+    if (!a.ok || !b.ok || !again.ok) throw new Error("put");
+    expect(b.receipt.prev).toBe(receiptHash(a.receipt));
+    expect(again.receipt).toEqual(b.receipt);
+    expect((await store.getVault(V))!.bytes).toBe(30);
+    expect(await putChunkAuthed(store, V, AUTH, id, 3, bytes(5), key)).toEqual({ ok: false, code: "OUT_OF_ORDER" });
   });
 });
