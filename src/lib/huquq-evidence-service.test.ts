@@ -7,6 +7,8 @@ const V = "0123456789abcdef0123456789abcdef";
 const AUTH = "auth-secret-value";
 const key = receiptKeyPair("test-secret");
 const bytes = (n: number, fill = 1) => new Uint8Array(n).fill(fill);
+let eidN = 0;
+const EID = () => (++eidN).toString(16).padStart(32, "0");
 
 let store: EvidenceStore;
 beforeEach(() => { store = memoryStore(); });
@@ -40,7 +42,7 @@ describe("seyf ochish", () => {
 describe("bo'laklar va zanjir", () => {
   test("seq 0,1,2: prev zanjiri mos, har imzo to'g'ri, sha256 = bayt hash'i", async () => {
     const v = await vault();
-    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
     const rs = [];
     for (let i = 0; i < 3; i++) {
       const r = await putChunk(store, v, id, i, bytes(100, i + 1), key);
@@ -55,12 +57,12 @@ describe("bo'laklar va zanjir", () => {
   });
   test("seq 2 dan boshlash → OUT_OF_ORDER", async () => {
     const v = await vault();
-    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
     expect(await putChunk(store, v, id, 2, bytes(10), key)).toEqual({ ok: false, code: "OUT_OF_ORDER" });
   });
   test("bir xil bo'lak qayta → bir xil kvitansiya; boshqa bayt → CONFLICT", async () => {
     const v = await vault();
-    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
     const a = await putChunk(store, v, id, 0, bytes(10), key);
     const b = await putChunk(store, v, id, 0, bytes(10), key);
     expect(b).toEqual(a);
@@ -69,14 +71,14 @@ describe("bo'laklar va zanjir", () => {
   });
   test("kvota oshsa → QUOTA; juda katta bo'lak → TOO_LARGE", async () => {
     const v = await vault();
-    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
     expect(await putChunk(store, v, id, 0, bytes(1_048_577), key)).toEqual({ ok: false, code: "TOO_LARGE" });
     await store.addVaultBytes(V, 1_073_741_820);
     expect(await putChunk(store, v, id, 0, bytes(10), key)).toEqual({ ok: false, code: "QUOTA" });
   });
   test("boshqa seyfning dalili → NOT_FOUND", async () => {
     const v = await vault();
-    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
     const W = "f".repeat(32);
     await openVault(store, { vaultId: W, auth: "w-seyf-uzun-auth-qiymat", mode: "create" });
     const w = await authVault(store, W, "w-seyf-uzun-auth-qiymat");
@@ -89,7 +91,7 @@ describe("bo'laklar va zanjir", () => {
 describe("ro'yxat va o'chirish", () => {
   test("ro'yxat kvitansiyalar bilan; o'qish baytlarni qaytaradi; deleteVault hammasini o'chiradi", async () => {
     const v = await vault();
-    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
     await putChunk(store, v, id, 0, bytes(5, 7), key);
     const list = await listEvidence(store, v);
     expect(list).toHaveLength(1);
@@ -104,14 +106,21 @@ describe("ro'yxat va o'chirish", () => {
   });
   test("deleteEvidence hajmni kamaytiradi", async () => {
     const v = await vault();
-    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
     await putChunk(store, v, id, 0, bytes(50), key);
     expect(await deleteEvidence(store, v, id)).toEqual({ ok: true });
     expect((await store.getVault(V))!.bytes).toBe(0);
   });
+  test("createEvidence: mijoz ID'si ishlatiladi; noto'g'ri yoki takror ID rad etiladi", async () => {
+    const v = await vault();
+    const id = "a".repeat(32);
+    expect(await createEvidence(store, v, { id, kind: "audio", wrappedKey: "AAAA", meta: "BBBB" })).toEqual({ ok: true, id });
+    expect(await createEvidence(store, v, { id, kind: "audio", wrappedKey: "AAAA", meta: "BBBB" })).toEqual({ ok: false, code: "CONFLICT" });
+    expect(await createEvidence(store, v, { id: "../x", kind: "audio", wrappedKey: "AAAA", meta: "BBBB" })).toEqual({ ok: false, code: "BAD_INPUT" });
+  });
   test("createEvidence: noto'g'ri kind yoki juda uzun meta → BAD_INPUT", async () => {
     const v = await vault();
-    expect(await createEvidence(store, v, { kind: "x" as "audio", wrappedKey: "AAAA", meta: "BBBB" })).toEqual({ ok: false, code: "BAD_INPUT" });
-    expect(await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "A".repeat(4100) })).toEqual({ ok: false, code: "BAD_INPUT" });
+    expect(await createEvidence(store, v, { id: EID(), kind: "x" as "audio", wrappedKey: "AAAA", meta: "BBBB" })).toEqual({ ok: false, code: "BAD_INPUT" });
+    expect(await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "A".repeat(4100) })).toEqual({ ok: false, code: "BAD_INPUT" });
   });
 });

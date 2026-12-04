@@ -18,6 +18,8 @@ export const HTTP_STATUS: Record<EvCode, number> = {
 
 const B64_RE = /^[A-Za-z0-9+/_-]+={0,2}$/;
 const MAX_FIELD = 4096;
+// Dalil ID'sini mijoz yaratadi: o'ralgan kalit va meta shu ID'ga (AES-GCM aad) bog'langan.
+export const EVIDENCE_ID_RE = /^[0-9a-f]{32}$/;
 const KINDS = new Set(["audio", "video"]);
 
 function sameHash(a: string, b: string): boolean {
@@ -50,12 +52,13 @@ export async function authVault(store: EvidenceStore, vaultId: string | null, au
 }
 
 export async function createEvidence(
-  store: EvidenceStore, vault: VaultRow, p: { kind: "audio" | "video"; wrappedKey: string; meta: string },
+  store: EvidenceStore, vault: VaultRow, p: { id: string; kind: "audio" | "video"; wrappedKey: string; meta: string },
 ): Promise<{ ok: true; id: string } | Fail> {
   const okField = (s: unknown) => typeof s === "string" && s.length > 0 && s.length <= MAX_FIELD && B64_RE.test(s);
-  if (!KINDS.has(p?.kind) || !okField(p.wrappedKey) || !okField(p.meta)) return fail("BAD_INPUT");
-  const id = await store.createEvidence({ vaultId: vault.id, kind: p.kind, wrappedKey: p.wrappedKey, meta: p.meta });
-  return { ok: true, id };
+  if (typeof p?.id !== "string" || !EVIDENCE_ID_RE.test(p.id)) return fail("BAD_INPUT");
+  if (!KINDS.has(p.kind) || !okField(p.wrappedKey) || !okField(p.meta)) return fail("BAD_INPUT");
+  const created = await store.createEvidence({ id: p.id, vaultId: vault.id, kind: p.kind, wrappedKey: p.wrappedKey, meta: p.meta });
+  return created ? { ok: true, id: p.id } : fail("CONFLICT");
 }
 
 async function owned(store: EvidenceStore, vault: VaultRow, id: string) {

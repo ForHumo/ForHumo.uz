@@ -11,7 +11,8 @@ export interface EvidenceStore {
   createVault(id: string, authHash: string): Promise<void>;
   addVaultBytes(id: string, delta: number): Promise<void>;
   deleteVault(id: string): Promise<void>;
-  createEvidence(row: Omit<EvidenceRow, "id" | "createdAt">): Promise<string>;
+  /** Mijoz yaratgan ID (o'ralgan kalit aad'i shu ID). false = ID band. */
+  createEvidence(row: Omit<EvidenceRow, "createdAt">): Promise<boolean>;
   getEvidence(id: string): Promise<EvidenceRow | null>;
   listEvidence(vaultId: string): Promise<EvidenceRow[]>;
   deleteEvidence(id: string): Promise<void>;
@@ -42,7 +43,7 @@ export function memoryStore(): EvidenceStore {
       vaults.delete(id);
       for (const e of [...evs.values()].filter(x => x.vaultId === id)) await this.deleteEvidence(e.id);
     },
-    async createEvidence(row) { const id = `ev${++n}`; evs.set(id, { ...row, id, createdAt: new Date(Date.now() + n) }); return id; },
+    async createEvidence(row) { if (evs.has(row.id)) return false; evs.set(row.id, { ...row, createdAt: new Date(Date.now() + ++n) }); return true; },
     async getEvidence(id) { return evs.get(id) ?? null; },
     async listEvidence(vaultId) { return [...evs.values()].filter(e => e.vaultId === vaultId).sort((a, b) => +b.createdAt - +a.createdAt); },
     async deleteEvidence(id) { evs.delete(id); for (const k of [...chunks.keys()]) if (k.startsWith(`${id}#`)) chunks.delete(k); },
@@ -76,7 +77,10 @@ export function prismaBlobStore(): EvidenceStore {
       for (const e of evs) await this.deleteEvidence(e.id);
       await p.huquqVault.delete({ where: { id } }).catch(() => {});
     },
-    async createEvidence(row) { return (await (await db()).huquqEvidence.create({ data: row, select: { id: true } })).id; },
+    async createEvidence(row) {
+      try { await (await db()).huquqEvidence.create({ data: row, select: { id: true } }); return true; }
+      catch (e) { if ((e as { code?: string })?.code === "P2002") return false; throw e; }
+    },
     async getEvidence(id) { return (await db()).huquqEvidence.findUnique({ where: { id } }); },
     async listEvidence(vaultId) { return (await db()).huquqEvidence.findMany({ where: { vaultId }, orderBy: { createdAt: "desc" } }); },
     async deleteEvidence(id) {
