@@ -2,6 +2,7 @@
     "buildCommand": "next build",
     "outputDirectory": ".next",
     "framework": "nextjs",
+    "regions": ["sin1"],
     "crons": [
         { "path": "/api/cron/stories-cleanup", "schedule": "0 3 * * *" },
         { "path": "/api/cron/interest-rebuild", "schedule": "0 4 * * *" },
