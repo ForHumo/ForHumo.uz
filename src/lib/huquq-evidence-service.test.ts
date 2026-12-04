@@ -1,0 +1,117 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import { memoryStore, type EvidenceStore } from "./huquq-evidence-store";
+import { openVault, createEvidence, putChunk, listEvidence, getChunk, deleteEvidence, deleteVault, authVault } from "./huquq-evidence-service";
+import { receiptKeyPair, verifyReceipt, receiptHash, sha256OfBytes } from "./huquq-evidence";
+
+const V = "0123456789abcdef0123456789abcdef";
+const AUTH = "auth-secret-value";
+const key = receiptKeyPair("test-secret");
+const bytes = (n: number, fill = 1) => new Uint8Array(n).fill(fill);
+
+let store: EvidenceStore;
+beforeEach(() => { store = memoryStore(); });
+
+async function vault() {
+  await openVault(store, { vaultId: V, auth: AUTH, mode: "create" });
+  const v = await authVault(store, V, AUTH);
+  if (!v.ok) throw new Error("auth");
+  return v.vault;
+}
+
+describe("seyf ochish", () => {
+  test("create → keyin verify OK", async () => {
+    expect(await openVault(store, { vaultId: V, auth: AUTH, mode: "create" })).toEqual({ ok: true, created: true });
+    expect(await openVault(store, { vaultId: V, auth: AUTH, mode: "verify" })).toEqual({ ok: true, created: false });
+  });
+  test("verify: yo'q seyf → NOT_FOUND va seyf YARATILMAYDI", async () => {
+    expect(await openVault(store, { vaultId: V, auth: AUTH, mode: "verify" })).toEqual({ ok: false, code: "NOT_FOUND" });
+    expect(await store.getVault(V)).toBeNull();
+  });
+  test("noto'g'ri auth → BAD_AUTH", async () => {
+    await openVault(store, { vaultId: V, auth: AUTH, mode: "create" });
+    expect(await openVault(store, { vaultId: V, auth: "boshqa-uzun-auth-qiymat", mode: "verify" })).toEqual({ ok: false, code: "BAD_AUTH" });
+    expect((await authVault(store, V, "boshqa-uzun-auth-qiymat")).ok).toBe(false);
+  });
+  test("noto'g'ri vaultId → BAD_INPUT", async () => {
+    expect(await openVault(store, { vaultId: "XYZ", auth: AUTH, mode: "create" })).toEqual({ ok: false, code: "BAD_INPUT" });
+  });
+});
+
+describe("bo'laklar va zanjir", () => {
+  test("seq 0,1,2: prev zanjiri mos, har imzo to'g'ri, sha256 = bayt hash'i", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const rs = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await putChunk(store, v, id, i, bytes(100, i + 1), key);
+      if (!r.ok) throw new Error(r.code);
+      rs.push(r.receipt);
+    }
+    expect(rs[0].prev).toBeNull();
+    expect(rs[1].prev).toBe(receiptHash(rs[0]));
+    expect(rs[2].prev).toBe(receiptHash(rs[1]));
+    for (const r of rs) expect(verifyReceipt(r, key.publicKeyB64)).toBe(true);
+    expect(rs[1].sha256).toBe(sha256OfBytes(bytes(100, 2)));
+  });
+  test("seq 2 dan boshlash → OUT_OF_ORDER", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    expect(await putChunk(store, v, id, 2, bytes(10), key)).toEqual({ ok: false, code: "OUT_OF_ORDER" });
+  });
+  test("bir xil bo'lak qayta → bir xil kvitansiya; boshqa bayt → CONFLICT", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const a = await putChunk(store, v, id, 0, bytes(10), key);
+    const b = await putChunk(store, v, id, 0, bytes(10), key);
+    expect(b).toEqual(a);
+    expect(await putChunk(store, v, id, 0, bytes(10, 9), key)).toEqual({ ok: false, code: "CONFLICT" });
+    expect((await store.getVault(V))!.bytes).toBe(10); // qayta yuborish hajmni ikki marta sanamaydi
+  });
+  test("kvota oshsa → QUOTA; juda katta bo'lak → TOO_LARGE", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    expect(await putChunk(store, v, id, 0, bytes(1_048_577), key)).toEqual({ ok: false, code: "TOO_LARGE" });
+    await store.addVaultBytes(V, 1_073_741_820);
+    expect(await putChunk(store, v, id, 0, bytes(10), key)).toEqual({ ok: false, code: "QUOTA" });
+  });
+  test("boshqa seyfning dalili → NOT_FOUND", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    const W = "f".repeat(32);
+    await openVault(store, { vaultId: W, auth: "w-seyf-uzun-auth-qiymat", mode: "create" });
+    const w = await authVault(store, W, "w-seyf-uzun-auth-qiymat");
+    if (!w.ok) throw new Error();
+    expect(await putChunk(store, w.vault, id, 0, bytes(10), key)).toEqual({ ok: false, code: "NOT_FOUND" });
+    expect(await getChunk(store, w.vault, id, 0)).toEqual({ ok: false, code: "NOT_FOUND" });
+  });
+});
+
+describe("ro'yxat va o'chirish", () => {
+  test("ro'yxat kvitansiyalar bilan; o'qish baytlarni qaytaradi; deleteVault hammasini o'chiradi", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    await putChunk(store, v, id, 0, bytes(5, 7), key);
+    const list = await listEvidence(store, v);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id, kind: "audio", wrappedKey: "AAAA", meta: "BBBB" });
+    expect(list[0].chunks).toHaveLength(1);
+    expect(list[0].chunks[0]).not.toHaveProperty("blobUrl");
+    const c = await getChunk(store, v, id, 0);
+    expect(c.ok && Array.from(c.bytes)).toEqual([7, 7, 7, 7, 7]);
+    await deleteVault(store, v);
+    expect(await store.getVault(V)).toBeNull();
+    expect(await store.listEvidence(V)).toEqual([]);
+  });
+  test("deleteEvidence hajmni kamaytiradi", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    await putChunk(store, v, id, 0, bytes(50), key);
+    expect(await deleteEvidence(store, v, id)).toEqual({ ok: true });
+    expect((await store.getVault(V))!.bytes).toBe(0);
+  });
+  test("createEvidence: noto'g'ri kind yoki juda uzun meta → BAD_INPUT", async () => {
+    const v = await vault();
+    expect(await createEvidence(store, v, { kind: "x" as "audio", wrappedKey: "AAAA", meta: "BBBB" })).toEqual({ ok: false, code: "BAD_INPUT" });
+    expect(await createEvidence(store, v, { kind: "audio", wrappedKey: "AAAA", meta: "A".repeat(4100) })).toEqual({ ok: false, code: "BAD_INPUT" });
+  });
+});

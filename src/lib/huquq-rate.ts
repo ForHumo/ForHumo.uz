@@ -6,8 +6,8 @@ import { createHmac } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 
 export const HUQUQ_ASK_DAILY_LIMIT = 60;
-export type HuquqRateKind = "ask" | "draft" | "review" | "analyze";
-const LIMITS: Record<HuquqRateKind, number> = { ask: HUQUQ_ASK_DAILY_LIMIT, draft: 20, review: 20, analyze: 20 };
+export type HuquqRateKind = "ask" | "draft" | "review" | "analyze" | "vault";
+const LIMITS: Record<HuquqRateKind, number> = { ask: HUQUQ_ASK_DAILY_LIMIT, draft: 20, review: 20, analyze: 20, vault: 5 };
 export function limitFor(kind: HuquqRateKind): number { return LIMITS[kind]; }
 // Qurilma tokeni mijozda yaratiladi — har so'rovda yangi token bilan chetlab o'tish mumkin.
 // Shuning uchun butun xizmat bo'yicha kunlik shift (IP saqlamasdan) — AI xarajatining qattiq chegarasi.

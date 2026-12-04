@@ -5128,3 +5128,38 @@ model HuquqRateBucket {
 
   @@index([day])
 }
+
+// Huquqim — muhrlangan dalil seyfi (zero-knowledge). Akkaunt yo'q: id = vaultId (12 so'zdan), authHash = sha256(vaultAuth).
+model HuquqVault {
+  id        String   @id
+  authHash  String
+  bytes     BigInt   @default(0)
+  createdAt DateTime @default(now())
+}
+
+// wrappedKey va meta qurilmada shifrlangan (server o'qiy olmaydi).
+model HuquqEvidence {
+  id         String   @id @default(cuid())
+  vaultId    String
+  kind       String
+  wrappedKey String
+  meta       String
+  createdAt  DateTime @default(now())
+
+  @@index([vaultId])
+}
+
+// Shifrlangan bo'lak (baytlar Vercel Blob'da) + Ed25519 kvitansiya (zanjir: prev = oldingi kvitansiya hash'i).
+model HuquqEvidenceChunk {
+  evidenceId String
+  seq        Int
+  blobUrl    String
+  size       Int
+  sha256     String
+  receivedAt DateTime
+  prev       String?
+  sig        String
+  keyId      String
+
+  @@id([evidenceId, seq])
+}

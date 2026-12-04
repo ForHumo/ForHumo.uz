@@ -1,0 +1,135 @@
+// Huquqim — dalil seyfi biznes qoidalari (store'ga qarshi; route'lar faqat HTTP o'ramlari).
+// Akkaunt yo'q: seyf = vaultId + sha256(vaultAuth). Server kontentni ko'rmaydi (zero-knowledge).
+import type { KeyObject } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { EvidenceStore, VaultRow } from "./huquq-evidence-store";
+import {
+  CHUNKS_PER_DAY, MAX_CHUNK_BYTES, VAULT_ID_RE, VAULT_MAX_BYTES,
+  hashAuth, receiptHash, sha256OfBytes, signReceipt, type Receipt,
+} from "./huquq-evidence";
+
+export type EvCode = "BAD_INPUT" | "BAD_AUTH" | "NOT_FOUND" | "OUT_OF_ORDER" | "CONFLICT" | "TOO_LARGE" | "QUOTA" | "RATE";
+type Fail = { ok: false; code: EvCode };
+const fail = (code: EvCode): Fail => ({ ok: false, code });
+
+export const HTTP_STATUS: Record<EvCode, number> = {
+  BAD_INPUT: 400, BAD_AUTH: 401, NOT_FOUND: 404, OUT_OF_ORDER: 409, CONFLICT: 409, TOO_LARGE: 413, RATE: 429, QUOTA: 507,
+};
+
+const B64_RE = /^[A-Za-z0-9+/_-]+={0,2}$/;
+const MAX_FIELD = 4096;
+const KINDS = new Set(["audio", "video"]);
+
+function sameHash(a: string, b: string): boolean {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+function tashkentDay(d = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent" }).format(d);
+}
+
+export async function openVault(
+  store: EvidenceStore, p: { vaultId: string; auth: string; mode: "create" | "verify" },
+): Promise<{ ok: true; created: boolean } | Fail> {
+  if (!VAULT_ID_RE.test(p.vaultId) || typeof p.auth !== "string" || p.auth.length < 16 || p.auth.length > 128) return fail("BAD_INPUT");
+  const v = await store.getVault(p.vaultId);
+  if (!v) {
+    if (p.mode === "verify") return fail("NOT_FOUND"); // tiklashda xato kod yangi bo'sh seyf ochmasin
+    await store.createVault(p.vaultId, hashAuth(p.auth));
+    return { ok: true, created: true };
+  }
+  return sameHash(v.authHash, hashAuth(p.auth)) ? { ok: true, created: false } : fail("BAD_AUTH");
+}
+
+export async function authVault(store: EvidenceStore, vaultId: string | null, auth: string | null): Promise<{ ok: true; vault: VaultRow } | Fail> {
+  if (!vaultId || !auth || !VAULT_ID_RE.test(vaultId)) return fail("BAD_AUTH");
+  const v = await store.getVault(vaultId);
+  if (!v || !sameHash(v.authHash, hashAuth(auth))) return fail("BAD_AUTH");
+  return { ok: true, vault: v };
+}
+
+export async function createEvidence(
+  store: EvidenceStore, vault: VaultRow, p: { kind: "audio" | "video"; wrappedKey: string; meta: string },
+): Promise<{ ok: true; id: string } | Fail> {
+  const okField = (s: unknown) => typeof s === "string" && s.length > 0 && s.length <= MAX_FIELD && B64_RE.test(s);
+  if (!KINDS.has(p?.kind) || !okField(p.wrappedKey) || !okField(p.meta)) return fail("BAD_INPUT");
+  const id = await store.createEvidence({ vaultId: vault.id, kind: p.kind, wrappedKey: p.wrappedKey, meta: p.meta });
+  return { ok: true, id };
+}
+
+async function owned(store: EvidenceStore, vault: VaultRow, id: string) {
+  const e = await store.getEvidence(id);
+  return e && e.vaultId === vault.id ? e : null;
+}
+
+const stripUrl = ({ blobUrl: _u, ...r }: Receipt & { blobUrl: string }): Receipt => r;
+
+export async function putChunk(
+  store: EvidenceStore, vault: VaultRow, id: string, seq: number, bytes: Uint8Array, key: { privateKey: KeyObject; keyId: string },
+  secret = process.env.HUQUQ_RATE_SECRET ?? process.env.NEXTAUTH_SECRET ?? "",
+): Promise<{ ok: true; receipt: Receipt } | Fail> {
+  if (!Number.isInteger(seq) || seq < 0 || seq > 1_000_000) return fail("BAD_INPUT");
+  if (!(await owned(store, vault, id))) return fail("NOT_FOUND");
+  if (bytes.length === 0) return fail("BAD_INPUT");
+  if (bytes.length > MAX_CHUNK_BYTES) return fail("TOO_LARGE");
+  const sha256 = sha256OfBytes(bytes);
+
+  // Qayta yuborish (javob yo'qolgan bo'lsa): o'sha kvitansiya, hajm qayta sanalmaydi.
+  const existing = await store.getChunk(id, seq);
+  if (existing) return existing.sha256 === sha256 ? { ok: true, receipt: stripUrl(existing) } : fail("CONFLICT");
+
+  const prevRow = seq > 0 ? await store.getChunk(id, seq - 1) : null;
+  if (seq > 0 && !prevRow) return fail("OUT_OF_ORDER");
+  if (vault.bytes + bytes.length > VAULT_MAX_BYTES) return fail("QUOTA");
+
+  const day = tashkentDay();
+  const dayKey = `ev:${createHmac("sha256", secret).update(`${vault.id}:${day}`).digest("hex")}`;
+  if ((await store.bumpDay(dayKey, day)) > CHUNKS_PER_DAY) return fail("RATE");
+
+  const blobUrl = await store.putBlob(id, seq, bytes);
+  const receipt = signReceipt({
+    evidenceId: id, seq, sha256, size: bytes.length, receivedAt: new Date().toISOString(),
+    prev: prevRow ? receiptHash(stripUrl(prevRow)) : null, keyId: key.keyId,
+  }, key.privateKey);
+
+  if (!(await store.insertChunk({ ...receipt, blobUrl }))) {
+    // Parallel so'rov ulgurdi: bizning blob ortiqcha, g'olib qatorni qaytaramiz.
+    await store.deleteBlobs([blobUrl]);
+    const won = await store.getChunk(id, seq);
+    return won && won.sha256 === sha256 ? { ok: true, receipt: stripUrl(won) } : fail("CONFLICT");
+  }
+  await store.addVaultBytes(vault.id, bytes.length);
+  return { ok: true, receipt };
+}
+
+export async function listEvidence(store: EvidenceStore, vault: VaultRow) {
+  const evs = await store.listEvidence(vault.id);
+  return Promise.all(evs.map(async e => ({
+    id: e.id, kind: e.kind, wrappedKey: e.wrappedKey, meta: e.meta, createdAt: e.createdAt.toISOString(),
+    chunks: (await store.listChunks(e.id)).map(stripUrl),
+  })));
+}
+
+export async function getChunk(store: EvidenceStore, vault: VaultRow, id: string, seq: number): Promise<{ ok: true; bytes: Uint8Array } | Fail> {
+  if (!(await owned(store, vault, id))) return fail("NOT_FOUND");
+  const c = await store.getChunk(id, seq);
+  if (!c) return fail("NOT_FOUND");
+  return { ok: true, bytes: await store.readBlob(c.blobUrl) };
+}
+
+export async function deleteEvidence(store: EvidenceStore, vault: VaultRow, id: string): Promise<{ ok: true } | Fail> {
+  if (!(await owned(store, vault, id))) return fail("NOT_FOUND");
+  const chunks = await store.listChunks(id);
+  await store.deleteBlobs(chunks.map(c => c.blobUrl));
+  await store.deleteEvidence(id);
+  const freed = chunks.reduce((s, c) => s + c.size, 0);
+  if (freed) await store.addVaultBytes(vault.id, -freed);
+  return { ok: true };
+}
+
+export async function deleteVault(store: EvidenceStore, vault: VaultRow): Promise<{ ok: true }> {
+  for (const e of await store.listEvidence(vault.id)) await deleteEvidence(store, vault, e.id);
+  await store.deleteVault(vault.id);
+  return { ok: true };
+}
