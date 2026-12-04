@@ -1,13 +1,14 @@
 // Huquqim — seyfdagi dalillar ro'yxati (kvitansiyalar bilan) va yangi dalil yaratish.
 import { createEvidence, listEvidence } from "@/lib/huquq-evidence-service";
 import { evFail, evJson, evStore, vaultFrom } from "@/lib/huquq-evidence-http";
+import { VAULT_MAX_BYTES } from "@/lib/huquq-evidence";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const v = await vaultFrom(req);
   if (!v.ok) return evFail(v.code);
-  return evJson({ items: await listEvidence(evStore, v.vault) });
+  return evJson({ items: await listEvidence(evStore, v.vault), vault: { bytes: v.vault.bytes, maxBytes: VAULT_MAX_BYTES } });
 }
 
 export async function POST(req: Request) {

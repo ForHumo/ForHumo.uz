@@ -6,6 +6,9 @@ export const VAULT_ID_RE = /^[0-9a-f]{32}$/;
 export const MAX_CHUNK_BYTES = 1_048_576; // 4b video bo'lagi ham sig'adi
 export const VAULT_MAX_BYTES = Number(process.env.HUQUQ_VAULT_MAX_BYTES) || 1_073_741_824; // ~60 daq video
 export const CHUNKS_PER_DAY = 3000;
+export const RETENTION_DAYS = 90; // har yozuv saqlanish muddati (founder 2026-12-04)
+export const RETENTION_MAX_AHEAD_DAYS = 180; // uzaytirish: muddat bugundan bundan oshmaydi
+export const ACTIVE_WINDOW_MS = 10 * 60_000; // oxirgi bo'lak shu oraliqda kelgan bo'lsa — yozilmoqda, o'chirilmaydi
 
 export type Receipt = {
   evidenceId: string;

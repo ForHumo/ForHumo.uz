@@ -5145,8 +5145,10 @@ model HuquqEvidence {
   wrappedKey String
   meta       String
   createdAt  DateTime @default(now())
+  expiresAt  DateTime // saqlash muddati (createdAt + 90 kun, uzaytiriladi)
 
   @@index([vaultId])
+  @@index([expiresAt])
 }
 
 // Shifrlangan bo'lak (baytlar Vercel Blob'da) + Ed25519 kvitansiya (zanjir: prev = oldingi kvitansiya hash'i).

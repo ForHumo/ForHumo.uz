@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { memoryStore, type EvidenceStore } from "./huquq-evidence-store";
-import { openVault, createEvidence, putChunk, putChunkAuthed, listEvidence, getChunk, deleteEvidence, deleteVault, authVault } from "./huquq-evidence-service";
+import { openVault, createEvidence, extendEvidence, purgeExpired, putChunk, putChunkAuthed, listEvidence, getChunk, deleteEvidence, deleteVault, authVault } from "./huquq-evidence-service";
 import { receiptKeyPair, verifyReceipt, receiptHash, sha256OfBytes } from "./huquq-evidence";
 
 const V = "0123456789abcdef0123456789abcdef";
@@ -144,5 +144,63 @@ describe("putChunkAuthed (auth + bo'lak bitta bosqichda)", () => {
     expect(again.receipt).toEqual(b.receipt);
     expect((await store.getVault(V))!.bytes).toBe(30);
     expect(await putChunkAuthed(store, V, AUTH, id, 3, bytes(5), key)).toEqual({ ok: false, code: "OUT_OF_ORDER" });
+  });
+});
+
+describe("saqlash muddati", () => {
+  const D = 86_400_000;
+  const t0 = new Date("2026-12-04T10:00:00.000Z");
+  const mk = async (now = t0) => {
+    const v = await vault();
+    const r = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }, now);
+    if (!r.ok) throw new Error(r.code);
+    return { v, id: r.id };
+  };
+  test("yaratishda expiresAt = now + 90 kun; ro'yxatda qaytadi", async () => {
+    const { v, id } = await mk();
+    expect(+(await store.getEvidence(id))!.expiresAt).toBe(+t0 + 90 * D);
+    expect((await listEvidence(store, v))[0].expiresAt).toBe(new Date(+t0 + 90 * D).toISOString());
+  });
+  test("uzaytirish: +90 kun, lekin now + 180 kundan oshmaydi", async () => {
+    const { v, id } = await mk();
+    const now = new Date(+t0 + 10 * D);
+    expect(await extendEvidence(store, v, id, now)).toEqual({ ok: true, expiresAt: new Date(+t0 + 180 * D).toISOString() });
+    expect(await extendEvidence(store, v, id, now)).toEqual({ ok: true, expiresAt: new Date(+t0 + 190 * D).toISOString() });
+    expect(await extendEvidence(store, v, id, now)).toEqual({ ok: true, expiresAt: new Date(+t0 + 190 * D).toISOString() });
+  });
+  test("muddati o'tganni uzaytirish → now + 90 kun", async () => {
+    const { v, id } = await mk();
+    const now = new Date(+t0 + 91 * D);
+    expect(await extendEvidence(store, v, id, now)).toEqual({ ok: true, expiresAt: new Date(+now + 90 * D).toISOString() });
+  });
+  test("boshqa seyf dalilini uzaytirish → NOT_FOUND", async () => {
+    const { id } = await mk();
+    await openVault(store, { vaultId: "f".repeat(32), auth: AUTH, mode: "create" });
+    const w = await authVault(store, "f".repeat(32), AUTH);
+    if (!w.ok) throw new Error("auth");
+    expect(await extendEvidence(store, w.vault, id, t0)).toEqual({ ok: false, code: "NOT_FOUND" });
+  });
+  test("purgeExpired: o'tgan → o'chadi (blob + hajm); yozilayotgan va muddati bor → qoladi", async () => {
+    const v = await vault();
+    const now = new Date();
+    const old = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }, new Date(+now - 100 * D)) as { id: string };
+    const active = await createEvidence(store, v, { id: EID(), kind: "video", wrappedKey: "AAAA", meta: "BBBB" }, new Date(+now - 100 * D)) as { id: string };
+    const fresh = await createEvidence(store, v, { id: EID(), kind: "audio", wrappedKey: "AAAA", meta: "BBBB" }, now) as { id: string };
+    await putChunk(store, v, old.id, 0, bytes(40), key);
+    await putChunk(store, v, active.id, 0, bytes(30), key);
+    // eski dalilning oxirgi bo'lagi 1 soat oldin kelgan deb hisoblaymiz
+    const purgeAt = new Date(+now + 60 * 60_000);
+    const oldBlob = (await store.getChunk(old.id, 0))!.blobUrl;
+    await putChunk(store, v, active.id, 1, bytes(5), key); // shu payt yozilmoqda
+    const timed: EvidenceStore = Object.assign(Object.create(store), {
+      lastChunkAt: async (id: string) => id === active.id ? new Date(+purgeAt - 5 * 60_000) : new Date(+purgeAt - 60 * 60_000),
+    });
+    const r = await purgeExpired(timed, purgeAt, 200);
+    expect(r).toEqual({ deleted: 1, skippedActive: 1 });
+    expect(await store.getEvidence(old.id)).toBeNull();
+    expect(await store.getEvidence(active.id)).not.toBeNull();
+    expect(await store.getEvidence(fresh.id)).not.toBeNull();
+    await expect(store.readBlob(oldBlob)).rejects.toThrow();
+    expect((await store.getVault(V))!.bytes).toBe(35);
   });
 });

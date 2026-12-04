@@ -3,7 +3,7 @@
 import type { Receipt } from "./huquq-evidence";
 
 export type VaultRow = { id: string; authHash: string; bytes: number };
-export type EvidenceRow = { id: string; vaultId: string; kind: string; wrappedKey: string; meta: string; createdAt: Date };
+export type EvidenceRow = { id: string; vaultId: string; kind: string; wrappedKey: string; meta: string; createdAt: Date; expiresAt: Date };
 export type ChunkRow = Receipt & { blobUrl: string };
 
 export interface EvidenceStore {
@@ -16,6 +16,11 @@ export interface EvidenceStore {
   getEvidence(id: string): Promise<EvidenceRow | null>;
   listEvidence(vaultId: string): Promise<EvidenceRow[]>;
   deleteEvidence(id: string): Promise<void>;
+  setExpiry(id: string, at: Date): Promise<void>;
+  /** Muddati `before`dan oldin tugagan dalillar (eng eskisi birinchi). */
+  listExpired(before: Date, limit: number): Promise<EvidenceRow[]>;
+  /** Oxirgi bo'lak kelgan vaqt (bo'lak yo'q → null). */
+  lastChunkAt(evidenceId: string): Promise<Date | null>;
   getChunk(evidenceId: string, seq: number): Promise<ChunkRow | null>;
   listChunks(evidenceId: string): Promise<ChunkRow[]>;
   /** Qatorni yozadi VA seyf hajmini row.size'ga oshiradi (atomik). false = shu (evidenceId, seq) allaqachon bor — hech narsa o'zgarmaydi. */
@@ -45,6 +50,12 @@ export function memoryStore(): EvidenceStore {
     },
     async createEvidence(row) { if (evs.has(row.id)) return false; evs.set(row.id, { ...row, createdAt: new Date(Date.now() + ++n) }); return true; },
     async getEvidence(id) { return evs.get(id) ?? null; },
+    async setExpiry(id, at) { const e = evs.get(id); if (e) e.expiresAt = at; },
+    async listExpired(before, limit) { return [...evs.values()].filter(e => e.expiresAt < before).sort((a, b) => +a.expiresAt - +b.expiresAt).slice(0, limit); },
+    async lastChunkAt(evidenceId) {
+      const cs = [...chunks.values()].filter(c => c.evidenceId === evidenceId).sort((a, b) => b.seq - a.seq);
+      return cs[0] ? new Date(cs[0].receivedAt) : null;
+    },
     async listEvidence(vaultId) { return [...evs.values()].filter(e => e.vaultId === vaultId).sort((a, b) => +b.createdAt - +a.createdAt); },
     async deleteEvidence(id) { evs.delete(id); for (const k of [...chunks.keys()]) if (k.startsWith(`${id}#`)) chunks.delete(k); },
     async getChunk(e, s) { return chunks.get(ck(e, s)) ?? null; },
@@ -88,6 +99,14 @@ export function prismaBlobStore(): EvidenceStore {
       catch (e) { if ((e as { code?: string })?.code === "P2002") return false; throw e; }
     },
     async getEvidence(id) { return (await db()).huquqEvidence.findUnique({ where: { id } }); },
+    async setExpiry(id, at) { await (await db()).huquqEvidence.update({ where: { id }, data: { expiresAt: at } }); },
+    async listExpired(before, limit) {
+      return (await db()).huquqEvidence.findMany({ where: { expiresAt: { lt: before } }, orderBy: { expiresAt: "asc" }, take: limit });
+    },
+    async lastChunkAt(evidenceId) {
+      const c = await (await db()).huquqEvidenceChunk.findFirst({ where: { evidenceId }, orderBy: { seq: "desc" }, select: { receivedAt: true } });
+      return c?.receivedAt ?? null;
+    },
     async listEvidence(vaultId) { return (await db()).huquqEvidence.findMany({ where: { vaultId }, orderBy: { createdAt: "desc" } }); },
     async deleteEvidence(id) {
       const p = await db();

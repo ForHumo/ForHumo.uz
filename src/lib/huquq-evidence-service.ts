@@ -4,7 +4,7 @@ import type { KeyObject } from "node:crypto";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { ChunkRow, EvidenceStore, VaultRow } from "./huquq-evidence-store";
 import {
-  CHUNKS_PER_DAY, MAX_CHUNK_BYTES, VAULT_ID_RE, VAULT_MAX_BYTES,
+  ACTIVE_WINDOW_MS, CHUNKS_PER_DAY, MAX_CHUNK_BYTES, RETENTION_DAYS, RETENTION_MAX_AHEAD_DAYS, VAULT_ID_RE, VAULT_MAX_BYTES,
   hashAuth, receiptHash, sha256OfBytes, signReceipt, type Receipt,
 } from "./huquq-evidence";
 
@@ -21,6 +21,7 @@ const MAX_FIELD = 4096;
 // Dalil ID'sini mijoz yaratadi: o'ralgan kalit va meta shu ID'ga (AES-GCM aad) bog'langan.
 export const EVIDENCE_ID_RE = /^[0-9a-f]{32}$/;
 const KINDS = new Set(["audio", "video"]);
+const DAY = 86_400_000;
 
 function sameHash(a: string, b: string): boolean {
   const x = Buffer.from(a), y = Buffer.from(b);
@@ -53,11 +54,13 @@ export async function authVault(store: EvidenceStore, vaultId: string | null, au
 
 export async function createEvidence(
   store: EvidenceStore, vault: VaultRow, p: { id: string; kind: "audio" | "video"; wrappedKey: string; meta: string },
+  now = new Date(),
 ): Promise<{ ok: true; id: string } | Fail> {
   const okField = (s: unknown) => typeof s === "string" && s.length > 0 && s.length <= MAX_FIELD && B64_RE.test(s);
   if (typeof p?.id !== "string" || !EVIDENCE_ID_RE.test(p.id)) return fail("BAD_INPUT");
   if (!KINDS.has(p.kind) || !okField(p.wrappedKey) || !okField(p.meta)) return fail("BAD_INPUT");
-  const created = await store.createEvidence({ id: p.id, vaultId: vault.id, kind: p.kind, wrappedKey: p.wrappedKey, meta: p.meta });
+  const expiresAt = new Date(+now + RETENTION_DAYS * DAY);
+  const created = await store.createEvidence({ id: p.id, vaultId: vault.id, kind: p.kind, wrappedKey: p.wrappedKey, meta: p.meta, expiresAt });
   return created ? { ok: true, id: p.id } : fail("CONFLICT");
 }
 
@@ -143,7 +146,7 @@ async function putChunkCore(
 export async function listEvidence(store: EvidenceStore, vault: VaultRow) {
   const evs = await store.listEvidence(vault.id);
   return Promise.all(evs.map(async e => ({
-    id: e.id, kind: e.kind, wrappedKey: e.wrappedKey, meta: e.meta, createdAt: e.createdAt.toISOString(),
+    id: e.id, kind: e.kind, wrappedKey: e.wrappedKey, meta: e.meta, createdAt: e.createdAt.toISOString(), expiresAt: e.expiresAt.toISOString(),
     chunks: (await store.listChunks(e.id)).map(stripUrl),
   })));
 }
@@ -153,6 +156,30 @@ export async function getChunk(store: EvidenceStore, vault: VaultRow, id: string
   const c = await store.getChunk(id, seq);
   if (!c) return fail("NOT_FOUND");
   return { ok: true, bytes: await store.readBlob(c.blobUrl) };
+}
+
+/** Muddatni +90 kun uzaytiradi; natija hech qachon now + 180 kundan oshmaydi. */
+export async function extendEvidence(store: EvidenceStore, vault: VaultRow, id: string, now = new Date()): Promise<{ ok: true; expiresAt: string } | Fail> {
+  const e = await owned(store, vault, id);
+  if (!e) return fail("NOT_FOUND");
+  const base = Math.max(+e.expiresAt, +now);
+  const at = new Date(Math.min(base + RETENTION_DAYS * DAY, +now + RETENTION_MAX_AHEAD_DAYS * DAY));
+  await store.setExpiry(id, at);
+  return { ok: true, expiresAt: at.toISOString() };
+}
+
+/** Kunlik cron: muddati o'tgan dalillarni butunlay o'chiradi (bloblar, qatorlar, seyf hajmi). Yozilayotganiga tegmaydi. */
+export async function purgeExpired(store: EvidenceStore, now = new Date(), limit = 200): Promise<{ deleted: number; skippedActive: number }> {
+  let deleted = 0, skippedActive = 0;
+  for (const e of await store.listExpired(now, limit)) {
+    const last = await store.lastChunkAt(e.id);
+    if (last && +now - +last < ACTIVE_WINDOW_MS) { skippedActive++; continue; }
+    const vault = await store.getVault(e.vaultId);
+    if (vault) await deleteEvidence(store, vault, e.id);
+    else { await store.deleteBlobs((await store.listChunks(e.id)).map(c => c.blobUrl)); await store.deleteEvidence(e.id); }
+    deleted++;
+  }
+  return { deleted, skippedActive };
 }
 
 export async function deleteEvidence(store: EvidenceStore, vault: VaultRow, id: string): Promise<{ ok: true } | Fail> {
