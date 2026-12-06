@@ -146,7 +146,12 @@ export function prismaBlobStore(): EvidenceStore {
       if (!res.ok) throw new Error("blob");
       return new Uint8Array(await res.arrayBuffer());
     },
-    async deleteBlobs(urls) { if (urls.length) { const { del } = await blob(); await del(urls).catch(() => {}); } },
+    async deleteBlobs(urls) {
+      if (!urls.length) return;
+      const { del } = await blob();
+      // Bo'laklab: bitta so'rovda minglab URL yuborilmasin.
+      for (let i = 0; i < urls.length; i += 500) await del(urls.slice(i, i + 500)).catch(() => {});
+    },
     async bumpDay(key, day) {
       const r = await (await db()).huquqRateBucket.upsert({
         where: { key }, create: { key, day, count: 1 }, update: { count: { increment: 1 } }, select: { count: true },

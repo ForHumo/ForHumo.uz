@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { memoryStore, type EvidenceStore } from "./huquq-evidence-store";
 import { openVault, createEvidence, extendEvidence, purgeExpired, putChunk, putChunkAuthed, listEvidence, getChunk, deleteEvidence, deleteVault, authVault } from "./huquq-evidence-service";
 import { receiptKeyPair, verifyReceipt, receiptHash, sha256OfBytes } from "./huquq-evidence";
@@ -110,6 +110,22 @@ describe("ro'yxat va o'chirish", () => {
     await putChunk(store, v, id, 0, bytes(50), key);
     expect(await deleteEvidence(store, v, id)).toEqual({ ok: true });
     expect((await store.getVault(V))!.bytes).toBe(0);
+  });
+  test("deleteEvidence: qator darhol o'chadi, bloblar keyinga (after) qoldiriladi", async () => {
+    const v = await vault();
+    const { id } = await createEvidence(store, v, { id: EID(), kind: "video", wrappedKey: "AAAA", meta: "BBBB" }) as { id: string };
+    await putChunk(store, v, id, 0, bytes(50), key);
+    await putChunk(store, v, id, 1, bytes(50), key);
+    const spy = vi.spyOn(store, "deleteBlobs");
+    const later: Array<() => Promise<void>> = [];
+    expect(await deleteEvidence(store, v, id, run => { later.push(run); })).toEqual({ ok: true });
+    expect(await store.listEvidence(V)).toEqual([]);
+    expect((await store.getVault(V))!.bytes).toBe(0);
+    expect(spy).not.toHaveBeenCalled();
+    expect(later).toHaveLength(1);
+    await later[0]();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][0]).toHaveLength(2);
   });
   test("createEvidence: mijoz ID'si ishlatiladi; noto'g'ri yoki takror ID rad etiladi", async () => {
     const v = await vault();

@@ -182,13 +182,20 @@ export async function purgeExpired(store: EvidenceStore, now = new Date(), limit
   return { deleted, skippedActive };
 }
 
-export async function deleteEvidence(store: EvidenceStore, vault: VaultRow, id: string): Promise<{ ok: true } | Fail> {
+/** `defer` berilsa (route'da Next `after`), bloblar javobdan keyin o'chiriladi: uzun video minglab bo'lak —
+ *  ularni kutish mijozning 20 s chegarasidan oshardi. Qator va hajm baribir darhol o'chadi. */
+export async function deleteEvidence(
+  store: EvidenceStore, vault: VaultRow, id: string,
+  defer?: (run: () => Promise<void>) => void,
+): Promise<{ ok: true } | Fail> {
   if (!(await owned(store, vault, id))) return fail("NOT_FOUND");
   const chunks = await store.listChunks(id);
-  await store.deleteBlobs(chunks.map(c => c.blobUrl));
   await store.deleteEvidence(id);
   const freed = chunks.reduce((s, c) => s + c.size, 0);
   if (freed) await store.addVaultBytes(vault.id, -freed);
+  const urls = chunks.map(c => c.blobUrl);
+  const run = () => store.deleteBlobs(urls);
+  if (defer) defer(run); else await run();
   return { ok: true };
 }
 
