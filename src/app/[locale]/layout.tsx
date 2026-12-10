@@ -92,9 +92,16 @@ export async function generateMetadata({
             // shu naqsh bilan qo'shilishi mumkin.
             google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
             yandex: process.env.YANDEX_SITE_VERIFICATION || undefined,
-            other: process.env.BING_SITE_VERIFICATION
-                ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION }
-                : undefined,
+            other: {
+                // ChatGPT Business Hub — "For Humo" brendi egaligini tasdiqlash tegi.
+                // Ko'rinmas <meta>; faqat egalik tasdig'i uchun. Muddati: 2026-12-11 17:15.
+                "business-profile-verification":
+                    "Je5zr_GpAqn_tU5ABl2w83jA2wb3V8SNun3qg9wv68s",
+                // Bing Webmaster (ixtiyoriy — env bo'lsa qo'shiladi).
+                ...(process.env.BING_SITE_VERIFICATION
+                    ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION }
+                    : {}),
+            },
         },
     };
 }
