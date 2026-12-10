@@ -9,7 +9,8 @@
 import { createHash } from "crypto";
 import type { BnChannelPost } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { aiText, aiAvailable } from "@/lib/ai";
+import { aiAnalyzeMediaBuffer } from "@/lib/ai";
+import { generateCaption, entitiesToHtml, instagramText, esc, plain, type TgEntity } from "@/lib/bn-channel-caption";
 
 const TOKEN = process.env.BN_ADMIN_BOT_TOKEN;
 export const CHANNEL = process.env.BN_CHANNEL_ID || "@BozorNarxidauz";
@@ -69,75 +70,22 @@ function extractPrice(text: string): number | null {
     const any = (text.match(/\d[\d\s.,]*\d/g) || []).map(toNum).find(ok);
     return any ?? null;
 }
-// Uzum link'idagi slug'dan taxminiy tovar nomi: /product/termostat-gm-12345 → "termostat gm"
-function uzumSlugTitle(url: string | null): string | null {
-    if (!url) return null;
-    const m = url.match(/\/product\/([^/?#]+)/i);
-    if (!m) return null;
-    const words = decodeURIComponent(m[1]).split("-").filter((w) => !/^\d+$/.test(w));
-    return words.length ? words.join(" ") : null;
-}
-export function formatPrice(n: number): string {
-    return `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} so'm`;
-}
+// Xabar matnlari uchun xavfsiz qisqa matn
+export function sanitizeCaption(s: string): string { return esc(s).trim().slice(0, 1000); }
+const NOTE_VOICE = "[Videodagi gap]:";
 
-// Telegram HTML: hammasini escape qilib, faqat <b>/<i>/<u> ni qaytaramiz.
-export function sanitizeCaption(s: string): string {
-    const esc = s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    return esc.replace(/&lt;(\/?)(b|i|u)&gt;/gi, "<$1$2>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").trim().slice(0, 1000);
-}
-function plain(s: string): string { return s.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"); }
-
-// ── AI post matni ──
-const SYSTEM = `Sen "Bozor Narxida" Telegram kanalining SMM muharririsan. Kanal: arzon va sifatli tovarlar, foydali videolar.
-Faqat LOTIN o'zbek tilida yoz (kirill harf ishlatma). Uslub: jonli, samimiy, qisqa.
-Qoidalar:
-- Umumiy hajm 400-750 belgi.
-- 1-qator: diqqatni tortuvchi sarlavha, <b>qalin</b>, boshida mos emoji.
-- Keyin 2-4 qisqa qator, har biri mos emoji bilan boshlanadi.
-- Narx satri kerak bo'lsa AYNAN shunday yoz: 💰 Narxi: {{NARX}}  (raqam yozma, {{NARX}} o'zi almashtiriladi).
-- Oxirida 1 qator chaqiriq (masalan, pastdagi tugmani bosishga undash).
-- Eng oxirida 2-4 heshteg, birinchisi #BozorNarxida.
-- Faqat <b> va <i> teglaridan foydalan. Markdown (**), havola (URL) YOZMA — tugma alohida qo'shiladi.
-- Berilmagan narsani o'ylab topma: kafolat, chegirma, bepul yetkazish, sifat sertifikati va'da qilma.
-- Diniy-sezgir emoji (cho'chqa, alkogol) ishlatma.
-Faqat post matnini qaytar, boshqa izoh yo'q.`;
-
-export async function generateCaption(post: Pick<BnChannelPost, "kind" | "link" | "price" | "note">, regen = false): Promise<string> {
-    const priceStr = post.price ? formatPrice(post.price) : null;
-    const lines: string[] = [];
-    if (post.kind === "REEL") {
-        lines.push("Post turi: Instagram reel videosi (video postga biriktirilgan, tugma Instagram'ga olib boradi).");
-        lines.push(post.note ? `Video haqida admin izohi: ${post.note}` : "Admin izoh bermagan — videoni ko'rishga qiziqtiruvchi umumiy matn yoz.");
-        lines.push("Narx satrini yozma (agar izohda narx bo'lmasa).");
-    } else {
-        lines.push("Post turi: Uzum Market'dagi tovarimiz (rasm biriktirilgan, tugma Uzum'ga olib boradi).");
-        const t = uzumSlugTitle(post.link);
-        if (t) lines.push(`Linkdagi tovar nomi (taxminiy): ${t}`);
-        if (post.note) lines.push(`Admin izohi: ${post.note}`);
-        lines.push(priceStr ? "Narx satrini {{NARX}} bilan albatta yoz." : "Narx berilmagan — narx satrini yozma.");
-    }
-    if (regen) lines.push("Oldingi variantdan butunlay boshqa uslub va sarlavha bilan yoz.");
-
-    let txt = "";
-    if (aiAvailable()) {
-        try {
-            txt = await aiText(lines.join("\n"), { system: SYSTEM, temperature: regen ? 1.0 : 0.8 });
-        } catch (e) { console.error("[bn-channel] ai", e); }
-    }
-    if (!txt.trim()) txt = fallbackCaption(post.kind, post.note, !!priceStr);
-
-    let out = sanitizeCaption(txt.replace(/```[a-z]*|```/gi, ""));
-    if (priceStr) {
-        out = out.includes("{{NARX}}") ? out.replace(/\{\{NARX\}\}/g, `<b>${priceStr}</b>`) : `${out}\n\n💰 Narxi: <b>${priceStr}</b>`;
-    } else {
-        out = out.split("\n").filter((l) => !l.includes("{{NARX}}")).join("\n");
-    }
-    return out;
-}
-function fallbackCaption(kind: string, note: string | null, hasPrice: boolean): string {
-    if (kind === "REEL") return `<b>🎬 Yangi video!</b>\n\n${note ? `👉 ${note}\n\n` : ""}📲 To'liq videoni Instagram sahifamizda ko'ring!\n\n#BozorNarxida #video`;
-    return `<b>🛒 Yangi tovar!</b>\n\n${note ? `✅ ${note}\n` : ""}${hasPrice ? "💰 Narxi: {{NARX}}\n" : ""}\n👇 Uzum orqali buyurtma bering!\n\n#BozorNarxida #UzumMarket`;
+// ── Videodagi gapni matnga aylantirish (Telegram getFile ≤20 MB → Gemini File API) ──
+const TG_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
+async function transcribeVideo(fileId: string): Promise<string | null> {
+    if (!TOKEN) return null;
+    const f = await tg<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId });
+    if (!f.ok || !f.result?.file_path) return null;
+    const r = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${f.result.file_path}`);
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    const txt = await aiAnalyzeMediaBuffer(buf, "video/mp4",
+        "Videodagi barcha gapni so'zma-so'z matnga aylantir (o'zbek lotin yozuvida; rus so'zlari bo'lsa o'z holicha). Narxlar va mashina modellarini aniq yoz. Faqat matnni qaytar, izohsiz.");
+    return txt ? txt.slice(0, 3000) : null;
 }
 
 // ── Tugmalar ──
@@ -158,7 +106,7 @@ function previewKeyboard(post: BnChannelPost) {
     if (b) rows.push([b]);
     rows.push([{ text: "✅ Navbatga", callback_data: `bnc:ok:${post.id}` }, { text: "⚡ Hozir chiqarish", callback_data: `bnc:now:${post.id}` }]);
     rows.push([{ text: "🔄 Qayta yozish", callback_data: `bnc:regen:${post.id}` }, { text: "✏️ Tahrirlash", callback_data: `bnc:edit:${post.id}` }]);
-    rows.push([{ text: "🗑 Bekor qilish", callback_data: `bnc:cancel:${post.id}` }]);
+    rows.push([{ text: "📋 Instagram matni", callback_data: `bnc:ig:${post.id}` }, { text: "🗑 Bekor qilish", callback_data: `bnc:cancel:${post.id}` }]);
     return { inline_keyboard: rows };
 }
 function queuedKeyboard(post: BnChannelPost, label: string) {
@@ -268,7 +216,8 @@ interface TgUser { id: number; first_name?: string }
 interface TgMsg {
     message_id: number; chat: { id: number; type: string }; from?: TgUser;
     text?: string; caption?: string;
-    video?: { file_id: string }; photo?: { file_id: string; width: number }[];
+    entities?: TgEntity[]; caption_entities?: TgEntity[];
+    video?: { file_id: string; file_size?: number }; photo?: { file_id: string; width: number }[];
     document?: { file_id: string; mime_type?: string };
 }
 interface TgCallback { id: string; from: TgUser; data?: string; message?: { message_id: number; chat: { id: number } } }
@@ -278,7 +227,7 @@ const HELP = `👋 <b>Bozor Narxida — kanal yordamchisi</b>
 
 Kanalga kuniga 5 marta post joylayman: <b>${SLOTS.map((h) => `${h}:00`).join(", ")}</b>.
 
-🎬 <b>Reel posti:</b> videoni yuboring, izohiga Instagram linkini va video nima haqidaligini 1-2 gap bilan yozing.
+🎬 <b>Reel posti:</b> videoni yuboring, izohiga Instagram linkini qo'shing. Videodagi gapni o'zim eshitib, narxlarni ajratib olaman (video 20 MB gacha bo'lsa). Kattaroq bo'lsa, narx va ma'lumotni izohga yozing.
 
 🛒 <b>Uzum posti:</b> tovar rasmini yuboring, izohiga Uzum linki, narxi va qisqa ma'lumot yozing.
 <i>Masalan: https://uzum.uz/uz/product/... 149000 so'm, GM termostat, original</i>
@@ -310,7 +259,16 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
     if (text && !msg.video && !msg.photo) {
         const editing = await prisma.bnChannelPost.findFirst({ where: { adminChatId: String(chatId), status: "EDITING" }, orderBy: { updatedAt: "desc" } });
         if (editing) {
-            const post = await prisma.bnChannelPost.update({ where: { id: editing.id }, data: { caption: sanitizeCaption(text), status: "DRAFT" } });
+            let caption: string;
+            if (msg.entities?.length || text.length > 300) {
+                // To'liq yangi matn (nusxalab tahrirlangan) — formatlash saqlanadi.
+                caption = entitiesToHtml(msg.text || "", msg.entities || []);
+            } else {
+                // Qisqa ko'rsatma ("narxni 230 ming qil") — AI shu bo'yicha qayta yozadi.
+                await say(chatId, "✍️ Tuzatish bo'yicha qayta yozyapman...");
+                caption = await generateCaption(editing, { instruction: text, previous: plain(editing.caption || "") });
+            }
+            const post = await prisma.bnChannelPost.update({ where: { id: editing.id }, data: { caption, status: "DRAFT" } });
             if (post.previewMsgId) await tg("editMessageReplyMarkup", { chat_id: chatId, message_id: post.previewMsgId, reply_markup: statusKeyboard("✏️ Tahrirlandi — pastdagi yangi variantga qarang") });
             await sendPreview(post);
             return;
@@ -330,6 +288,10 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
         const mediaType = msg.video ? "video" : "photo";
         const fileId = msg.video ? msg.video.file_id : msg.photo![msg.photo!.length - 1].file_id;
         const kind = inp.uzum ? "UZUM" : inp.instagram ? "REEL" : mediaType === "video" ? "REEL" : "UZUM";
+        if (msg.video?.file_size && msg.video.file_size > TG_DOWNLOAD_LIMIT) {
+            const mb = Math.round(msg.video.file_size / 1024 / 1024);
+            await say(chatId, `ℹ️ Video ${mb} MB — Telegram botlarga 20 MB dan kattasini eshittirmaydi, shuning uchun videodagi gapni o'qiy olmayman. Narx va ma'lumotni izohga yozing (yoki videoni 20 MB gacha siqib yuboring — kanalda ham tezroq ochiladi).`);
+        }
         const link = kind === "UZUM" ? inp.uzum : inp.instagram;
         const post = await prisma.bnChannelPost.create({
             data: {
@@ -371,6 +333,13 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
 }
 
 async function draftAndPreview(post: BnChannelPost) {
+    if (post.mediaType === "video" && post.kind === "REEL" && !(post.note || "").includes(NOTE_VOICE)) {
+        await say(post.adminChatId, "🎧 Videodagi gapni eshityapman...");
+        const voice = await transcribeVideo(post.fileId);
+        if (voice) {
+            post = await prisma.bnChannelPost.update({ where: { id: post.id }, data: { note: [post.note, `${NOTE_VOICE} ${voice}`].filter(Boolean).join("\n\n") } });
+        }
+    }
     await say(post.adminChatId, "✍️ Post matnini yozyapman...");
     const caption = await generateCaption(post);
     const updated = await prisma.bnChannelPost.update({ where: { id: post.id }, data: { caption, status: "DRAFT" } });
@@ -388,7 +357,7 @@ async function sendQueue(chatId: number) {
     if (!q.length) return void say(chatId, "📭 Navbat bo'sh. Reel video yoki Uzum tovarini yuboring.");
     const when = nextSlotLabels(q.length);
     const lines = q.map((p, i) => {
-        const title = plain(p.caption || "").split("\n").find((l) => l.trim())?.slice(0, 60) || "—";
+        const title = plain(p.caption || "").split("\n").map((l) => l.trim()).find((l) => l && l !== "For Humo" && l !== "Bozor Narxida")?.slice(0, 60) || "—";
         return `${i + 1}. ${p.kind === "REEL" ? "🎬" : "🛒"} ${sanitizeCaption(title)}\n    ⏰ ~${when[i]}`;
     });
     await say(chatId, `📋 <b>Navbatda ${q.length} ta post</b>\n\n${lines.join("\n")}\n\n<i>Vaqtlar taxminiy: reel va Uzum postlari almashinib chiqadi.</i>`);
@@ -422,7 +391,7 @@ async function handleCallback(cq: TgCallback) {
         case "regen": {
             if (post.status !== "DRAFT") return void answer("Faqat qoralamani qayta yozish mumkin");
             await answer("Qayta yozyapman...");
-            const caption = await generateCaption(post, true);
+            const caption = await generateCaption(post, { regen: true, previous: plain(post.caption || "") });
             const updated = await prisma.bnChannelPost.update({ where: { id }, data: { caption } });
             const r = await tg("editMessageCaption", { chat_id: chatId, message_id: msgId, caption, parse_mode: "HTML", reply_markup: previewKeyboard(updated) });
             if (!r.ok) await sendPreview(updated);
@@ -433,7 +402,12 @@ async function handleCallback(cq: TgCallback) {
             await prisma.bnChannelPost.updateMany({ where: { adminChatId: chatId, status: "EDITING" }, data: { status: "DRAFT" } });
             await prisma.bnChannelPost.update({ where: { id }, data: { status: "EDITING" } });
             await answer();
-            await say(chatId, `✏️ Yangi post matnini yuboring — u to'liq almashtiriladi.\n<i>Qalin uchun &lt;b&gt;matn&lt;/b&gt; yozishingiz mumkin.</i>\n\nHozirgi matn (nusxa olib tahrirlang):\n\n<code>${sanitizeCaption(plain(post.caption || "")).replace(/<\/?[biu]>/g, "")}</code>`);
+            await say(chatId, `✏️ <b>Tahrirlashning 2 yo'li:</b>\n\n1) <b>Qisqa ko'rsatma</b> yozing — masalan: <i>"Spark narxini 230 ming qil"</i> yoki <i>"manzil Chorsu bozori, 5-do'kon"</i>. Men qayta yozaman.\n\n2) <b>To'liq matn:</b> post matnini nusxalab (formatlash bilan), tahrirlab yuboring — qalin/qiya/havolalar saqlanadi.`);
+            return;
+        }
+        case "ig": {
+            await answer();
+            await say(chatId, `📋 <b>Instagram uchun matn</b> (bosib nusxa oling):\n\n<pre>${esc(instagramText(post.caption || ""))}</pre>`);
             return;
         }
         case "cancel": {

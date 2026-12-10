@@ -32,7 +32,7 @@ export async function aiEmbed(text: string): Promise<number[] | null> {
     return null;
 }
 
-type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
+type Part = { text: string } | { inline_data: { mime_type: string; data: string } } | { file_data: { mime_type: string; file_uri: string } };
 
 interface GenOpts { system?: string; json?: boolean; temperature?: number; search?: boolean }
 
@@ -275,5 +275,53 @@ Faqat JSON. Agar rasm mahsulot bo'lmasa: {"name":"","keywords":[],"description":
     } catch (e) {
         console.error("[aiDescribeProductImage]", e);
         return null;
+    }
+}
+
+/**
+ * Video/audio faylni Gemini File API orqali yuklab, prompt bo'yicha matn oladi (masalan, videodagi
+ * gapni transkripsiya). Inline base64'dan farqli — 20 MB request limitiga urilmaydi.
+ * Fayl ishlatilgach o'chiriladi. Kalit yo'q / xato → null (fail-safe).
+ */
+export async function aiAnalyzeMediaBuffer(buffer: Buffer, mimeType: string, prompt: string): Promise<string | null> {
+    if (!GEMINI_KEY) return null;
+    const base = "https://generativelanguage.googleapis.com";
+    let fileName: string | null = null;
+    try {
+        const start = await fetch(`${base}/upload/v1beta/files?key=${GEMINI_KEY}`, {
+            method: "POST",
+            headers: {
+                "X-Goog-Upload-Protocol": "resumable",
+                "X-Goog-Upload-Command": "start",
+                "X-Goog-Upload-Header-Content-Length": String(buffer.length),
+                "X-Goog-Upload-Header-Content-Type": mimeType,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ file: { display_name: "media" } }),
+        });
+        const uploadUrl = start.headers.get("x-goog-upload-url");
+        if (!uploadUrl) return null;
+        const up = await fetch(uploadUrl, {
+            method: "POST",
+            headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize" },
+            body: new Uint8Array(buffer),
+        });
+        const file = (await up.json().catch(() => null))?.file as { name?: string; uri?: string; state?: string } | undefined;
+        if (!file?.name || !file.uri) return null;
+        fileName = file.name;
+        let state = file.state;
+        for (let i = 0; i < 30 && state === "PROCESSING"; i++) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const g = await fetch(`${base}/v1beta/${file.name}?key=${GEMINI_KEY}`);
+            state = (await g.json().catch(() => null))?.state;
+        }
+        if (state !== "ACTIVE") return null;
+        const txt = await generate([{ file_data: { mime_type: mimeType, file_uri: file.uri } }, { text: prompt }], { temperature: 0 });
+        return (txt || "").trim() || null;
+    } catch (e) {
+        console.error("[aiAnalyzeMediaBuffer]", e);
+        return null;
+    } finally {
+        if (fileName) fetch(`${base}/v1beta/${fileName}?key=${GEMINI_KEY}`, { method: "DELETE" }).catch(() => {});
     }
 }
