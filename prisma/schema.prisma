@@ -5088,6 +5088,31 @@ model RealtorAgent {
   @@index([active])
 }
 
+// ── Bozor Narxida Telegram kanal agenti (admin bot → AI matn → navbat → kanal) ──
+// Lib: src/lib/bn-channel-agent.ts. Webhook: /api/telegram/bn-admin/webhook. Cron: /api/cron/bn-channel-post/[slot].
+model BnChannelPost {
+  id           String    @id @default(cuid())
+  kind         String                         // REEL | UZUM
+  status       String    @default("DRAFT")    // NEED_LINK | DRAFT | EDITING | QUEUED | POSTING | POSTED | CANCELLED | FAILED
+  mediaType    String                         // video | photo
+  fileId       String                         // Telegram file_id (shu bot qabul qilgan — kanalga qayta ishlatiladi)
+  link         String?                        // Instagram reel yoki Uzum tovar linki
+  price        Int?                           // so'm (faqat UZUM)
+  note         String?                        // admin yozgan izoh (AI uchun manba)
+  caption      String?                        // tayyor post matni (Telegram HTML: <b>/<i>)
+  adminChatId  String
+  previewMsgId Int?
+  queuedAt     DateTime?
+  channelMsgId Int?
+  postedAt     DateTime?
+  error        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status, queuedAt])
+  @@index([adminChatId, status])
+}
+
 // AI erkin-matn intake sessiyasi — mijoz "uy kerak" (buyer) yoki "uy bor, sotaman/ijaraga" (seller)
 // deb erkin yozganda AI maydonlarni yig'adi. Tugaganda RealtorBuyer (buyer) yoki RealtorListing
 // (seller, ownerChatId bilan) ga ko'chiriladi va bu yozuv o'chiriladi. Bitta chatda bitta sessiya.
