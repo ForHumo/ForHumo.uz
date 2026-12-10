@@ -183,8 +183,14 @@ async function sendMedia(chatId: number | string, post: BnChannelPost, replyMark
     const caption = post.caption || "";
     const base: Record<string, unknown> = { chat_id: chatId, caption, parse_mode: "HTML", reply_markup: replyMarkup };
     const method = post.mediaType === "video" ? "sendVideo" : "sendPhoto";
-    const media = post.mediaType === "video" ? { video: post.fileId, supports_streaming: true } : { photo: post.fileId };
+    const media: Record<string, unknown> = post.mediaType === "video" ? { video: post.fileId, supports_streaming: true } : { photo: post.fileId };
+    if (post.mediaType === "video" && post.coverFileId) media.cover = post.coverFileId;
     let r = await tg<{ message_id: number }>(method, { ...base, ...media });
+    if (!r.ok && media.cover && !/parse|entit/i.test(r.description || "")) {
+        // Muqova qabul qilinmasa — postni muqovasiz chiqaramiz (yo'qolmasin).
+        delete media.cover;
+        r = await tg<{ message_id: number }>(method, { ...base, ...media });
+    }
     if (!r.ok && /parse|entit/i.test(r.description || "")) {
         // HTML xato bo'lsa — teglarsiz qayta yuboramiz (post yo'qolmasin).
         r = await tg<{ message_id: number }>(method, { ...base, ...media, caption: plain(caption), parse_mode: undefined });
@@ -289,6 +295,8 @@ Kanalga kuniga 5 marta post joylayman: <b>${SLOTS.map((h) => `${h}:00`).join(", 
 
 🎬 <b>Reel posti:</b> videoni yuboring, izohiga Instagram linkini qo'shing. Videodagi gapni o'zim eshitib, narxlarni ajratib olaman (video 20 MB gacha bo'lsa). Kattaroq bo'lsa, narx va ma'lumotni izohga yozing.
 
+🖼 <b>Muqova (oblojka):</b> videodan keyin muqova rasmini oddiy rasm qilib yuboring (linksiz) — kanalda video shu rasm bilan chiqadi.
+
 🛒 <b>Uzum posti:</b> tovar rasmini yuboring, izohiga Uzum linki, narxi va qisqa ma'lumot yozing.
 <i>Masalan: https://uzum.uz/uz/product/... 149000 so'm, GM termostat, original</i>
 
@@ -344,6 +352,15 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
 
     const caption = msg.caption || text;
     const inp = extractInput(caption);
+
+    // Rasm + yaqinda yuborilgan reel (Uzum linki yo'q) → shu videoning muqovasi.
+    if (msg.photo?.length && !inp.uzum) {
+        const reel = await prisma.bnChannelPost.findFirst({
+            where: { adminChatId: String(chatId), kind: "REEL", status: { in: ["NEED_VIDEO", "NEED_LINK", "DRAFT", "EDITING", "QUEUED"] }, createdAt: { gte: new Date(Date.now() - PASSPORT_WINDOW_MS) } },
+            orderBy: { createdAt: "desc" },
+        });
+        if (reel) return setCover(chatId, reel, msg.photo[msg.photo.length - 1].file_id);
+    }
 
     // Media keldi → yangi qoralama
     if (msg.video || msg.photo?.length) {
@@ -408,6 +425,18 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
         return;
     }
     await say(chatId, HELP);
+}
+
+async function setCover(chatId: number, reel: BnChannelPost, coverFileId: string) {
+    const post = await prisma.bnChannelPost.update({ where: { id: reel.id }, data: { coverFileId } });
+    const undo = { inline_keyboard: [[{ text: "↩️ Bu muqova emas — Uzum posti", callback_data: `bnc:notcover:${post.id}` }]] };
+    if (post.status === "NEED_VIDEO" || post.status === "NEED_LINK" || !post.caption) {
+        return void say(chatId, "🖼 Muqova qabul qilindi — post shu rasm bilan chiqadi.", { reply_markup: undo });
+    }
+    await say(chatId, "🖼 Muqova qo'yildi. Yangilangan ko'rinish:", { reply_markup: undo });
+    if (post.previewMsgId) await tg("editMessageReplyMarkup", { chat_id: chatId, message_id: post.previewMsgId, reply_markup: statusKeyboard("🖼 Muqova bilan yangilandi — pastga qarang") });
+    const r = await sendMedia(post.adminChatId, post, post.status === "QUEUED" ? queuedKeyboard(post, "⏳ Navbatda (muqova bilan)") : previewKeyboard(post));
+    if (r.ok && r.result) await prisma.bnChannelPost.update({ where: { id: post.id }, data: { previewMsgId: r.result.message_id } });
 }
 
 async function draftAndPreview(post: BnChannelPost) {
@@ -485,6 +514,21 @@ async function handleCallback(cq: TgCallback) {
             await prisma.bnChannelPost.update({ where: { id }, data: { status: "EDITING" } });
             await answer();
             await say(chatId, `✏️ <b>Tahrirlashning 2 yo'li:</b>\n\n1) <b>Qisqa ko'rsatma</b> yozing — masalan: <i>"Spark narxini 230 ming qil"</i> yoki <i>"manzil Chorsu bozori, 5-do'kon"</i>. Men qayta yozaman.\n\n2) <b>To'liq matn:</b> post matnini nusxalab (formatlash bilan), tahrirlab yuboring — qalin/qiya/havolalar saqlanadi.`);
+            return;
+        }
+        case "notcover": {
+            if (!post.coverFileId || !["NEED_VIDEO", "NEED_LINK", "DRAFT", "EDITING", "QUEUED"].includes(post.status)) return void answer("Endi o'zgartirib bo'lmaydi");
+            const photo = post.coverFileId;
+            const reel = await prisma.bnChannelPost.update({ where: { id }, data: { coverFileId: null } });
+            await prisma.bnChannelPost.create({ data: { kind: "UZUM", mediaType: "photo", fileId: photo, adminChatId: chatId, status: "NEED_LINK" } });
+            if (cq.message) await tg("editMessageReplyMarkup", { chat_id: chatId, message_id: cq.message.message_id, reply_markup: statusKeyboard("↩️ Muqova olib tashlandi") });
+            await answer("Uzum posti qilindi");
+            await say(chatId, "🔗 Endi tovarning <b>Uzum linkini</b> yuboring (narxini ham yozsangiz bo'ladi).");
+            if (reel.caption && reel.status !== "NEED_LINK") {
+                if (reel.previewMsgId) await tg("editMessageReplyMarkup", { chat_id: chatId, message_id: reel.previewMsgId, reply_markup: statusKeyboard("↩️ Muqovasiz — pastga qarang") });
+                const r = await sendMedia(chatId, reel, reel.status === "QUEUED" ? queuedKeyboard(reel, "⏳ Navbatda") : previewKeyboard(reel));
+                if (r.ok && r.result) await prisma.bnChannelPost.update({ where: { id }, data: { previewMsgId: r.result.message_id } });
+            }
             return;
         }
         case "ig": {

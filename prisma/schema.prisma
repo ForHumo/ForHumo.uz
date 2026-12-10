@@ -5096,6 +5096,7 @@ model BnChannelPost {
   status       String    @default("DRAFT")    // NEED_LINK | DRAFT | EDITING | QUEUED | POSTING | POSTED | CANCELLED | FAILED
   mediaType    String                         // video | photo
   fileId       String                         // Telegram file_id (shu bot qabul qilgan — kanalga qayta ishlatiladi)
+  coverFileId  String?                        // video muqovasi (Telegram photo file_id, sendVideo "cover")
   link         String?                        // Instagram reel yoki Uzum tovar linki
   price        Int?                           // so'm (faqat UZUM)
   note         String?                        // admin yozgan izoh (AI uchun manba)
