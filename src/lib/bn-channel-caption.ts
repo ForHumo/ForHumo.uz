@@ -172,6 +172,7 @@ Qoidalar:
 - Modellarni materialda qanday guruhlangan bo'lsa SHUNDAY qoldir: alohida aytilgan model alohida item (narxi bir xil bo'lsa ham birlashtirma); birga aytilganlar bitta itemda vergul bilan ("Cobalt, Nexia 3, Gentra").
 - Model nomlarini to'liq va to'g'ri yoz (masalan "Tracker 2", "Nexia 3"), har section'da bir xil yozilsin.
 - Bozor aytilmagan bo'lsa bazaar=null (standart manzil qo'yiladi).
+- delivery: har bandni TO'LIQ gap qilib, nuqta bilan yoz (masalan "Toshkent bo'ylab yetkazib berish mutlaqo bepul.", "Viloyatlarga pochta orqali yetkazib berish xizmati mavjud.").
 - Kafolat, chegirma, aksiya va'da qilma (materialda bo'lmasa).`;
 
 export interface CaptionInput { kind: string; link: string | null; price: number | null; note: string | null }

@@ -73,6 +73,66 @@ function extractPrice(text: string): number | null {
 // Xabar matnlari uchun xavfsiz qisqa matn
 export function sanitizeCaption(s: string): string { return esc(s).trim().slice(0, 1000); }
 const NOTE_VOICE = "[Videodagi gap]:";
+const NOTE_PASSPORT = "[VIDEO PASPORT]";
+const PASSPORT_WINDOW_MS = 2 * 3600_000;   // pasport va video shu oraliqda bir-biriga bog'lanadi
+
+// ── Video pasport (montaj sessiyasi chiqaradigan .json, versiya 1) ──
+// Unda tekshirilgan transcript + facts bor → bot ovozni qayta eshitmaydi, narx/manzilni faqat facts'dan oladi.
+interface VideoPassport {
+    version?: number; brand?: string; slug?: string; title?: string; date?: string;
+    transcript?: string; facts?: unknown; hashtags?: string[];
+    links?: { instagram?: string | null; youtube?: string | null; telegram?: string | null };
+}
+function isPassportDoc(d?: TgMsg["document"]): boolean {
+    return !!d && (/json/i.test(d.mime_type || "") || /\.json$/i.test(d.file_name || ""));
+}
+async function downloadPassport(fileId: string): Promise<VideoPassport | null> {
+    if (!TOKEN) return null;
+    const f = await tg<{ file_path?: string }>("getFile", { file_id: fileId });
+    if (!f.ok || !f.result?.file_path) return null;
+    const r = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${f.result.file_path}`);
+    if (!r.ok) return null;
+    try {
+        const j = JSON.parse((await r.text()).replace(/^\uFEFF/, "")) as VideoPassport;
+        return j && typeof j === "object" && (j.transcript || j.facts) ? j : null;
+    } catch { return null; }
+}
+function passportNote(p: VideoPassport): string {
+    const parts = [
+        `${NOTE_PASSPORT} Montaj sessiyasi tekshirgan ma'lumot. Narx, model, manzil, telefon va yetkazib berishni FAQAT "facts"dan ol; facts'da bo'lmasa — yozma.`,
+        p.title ? `Sarlavha: ${p.title}` : "",
+        p.facts ? `facts: ${JSON.stringify(p.facts).slice(0, 3000)}` : "",
+        p.hashtags?.length ? `Tavsiya heshteglar (tovar tegi uchun): ${p.hashtags.join(" ")}` : "",
+        p.transcript ? `Videodagi gap (hook uchun): ${p.transcript.slice(0, 3000)}` : "",
+    ];
+    return parts.filter(Boolean).join("\n");
+}
+async function handlePassport(chatId: number, doc: NonNullable<TgMsg["document"]>) {
+    const pp = await downloadPassport(doc.file_id);
+    if (!pp) return void say(chatId, "❌ Pasport faylini o'qib bo'lmadi. U montaj sessiyasi chiqargan .json (transcript/facts bilan) bo'lishi kerak.");
+    if (pp.version && pp.version > 1) await say(chatId, `ℹ️ Pasport versiyasi ${pp.version} — men 1-versiyani bilaman, mos maydonlarni ishlataman.`);
+    const note = passportNote(pp);
+    const ig = pp.links?.instagram || null;
+    // Shu admin'ning oxirgi (hali chiqmagan) reel qoralamasiga bog'laymiz.
+    const target = await prisma.bnChannelPost.findFirst({
+        where: { adminChatId: String(chatId), kind: "REEL", status: { in: ["NEED_LINK", "DRAFT", "EDITING"] }, createdAt: { gte: new Date(Date.now() - PASSPORT_WINDOW_MS) } },
+        orderBy: { createdAt: "desc" },
+    });
+    if (!target) {
+        // Video hali kelmagan — pasportni kutib turamiz (keyingi video unga bog'lanadi).
+        await prisma.bnChannelPost.updateMany({ where: { adminChatId: String(chatId), status: "NEED_VIDEO" }, data: { status: "CANCELLED" } });
+        await prisma.bnChannelPost.create({ data: { kind: "REEL", mediaType: "video", fileId: "", link: ig, note, adminChatId: String(chatId), status: "NEED_VIDEO" } });
+        return void say(chatId, `📄 Pasport qabul qilindi${pp.title ? `: <b>${esc(pp.title)}</b>` : ""}.\n🎬 Endi shu <b>videoni</b> yuboring (izohiga Instagram linki bilan).`);
+    }
+    const post = await prisma.bnChannelPost.update({
+        where: { id: target.id },
+        data: { note, link: target.link || ig, status: target.link || ig ? "DRAFT" : "NEED_LINK" },
+    });
+    if (post.status === "NEED_LINK") return void say(chatId, "📄 Pasport videoga bog'landi. 🔗 Endi reel'ning <b>Instagram linkini</b> yuboring.");
+    if (target.previewMsgId) await tg("editMessageReplyMarkup", { chat_id: chatId, message_id: target.previewMsgId, reply_markup: statusKeyboard("📄 Pasport bilan qayta yozildi — pastga qarang") });
+    await say(chatId, "📄 Pasport videoga bog'landi — postni pasport ma'lumotidan qayta yozyapman.");
+    await draftAndPreview(post);
+}
 
 // ── Videodagi gapni matnga aylantirish (Telegram getFile ≤20 MB → Gemini File API) ──
 const TG_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
@@ -218,7 +278,7 @@ interface TgMsg {
     text?: string; caption?: string;
     entities?: TgEntity[]; caption_entities?: TgEntity[];
     video?: { file_id: string; file_size?: number }; photo?: { file_id: string; width: number }[];
-    document?: { file_id: string; mime_type?: string };
+    document?: { file_id: string; mime_type?: string; file_name?: string; file_size?: number };
 }
 interface TgCallback { id: string; from: TgUser; data?: string; message?: { message_id: number; chat: { id: number } } }
 export interface TgUpdate { message?: TgMsg; callback_query?: TgCallback }
@@ -275,6 +335,8 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
         }
     }
 
+    if (isPassportDoc(msg.document)) return handlePassport(chatId, msg.document!);
+
     if (msg.document?.mime_type?.startsWith("video/")) {
         await say(chatId, "🎬 Videoni <b>fayl</b> emas, oddiy <b>video</b> sifatida yuboring (Telegram'da \"siqib yuborish\"). Shunda kanalda pleyer bilan chiqadi.");
         return;
@@ -288,9 +350,25 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
         const mediaType = msg.video ? "video" : "photo";
         const fileId = msg.video ? msg.video.file_id : msg.photo![msg.photo!.length - 1].file_id;
         const kind = inp.uzum ? "UZUM" : inp.instagram ? "REEL" : mediaType === "video" ? "REEL" : "UZUM";
+        // Oldin yuborilgan pasport kutib turgan bo'lsa — videoni unga bog'laymiz.
+        const waiting = msg.video ? await prisma.bnChannelPost.findFirst({
+            where: { adminChatId: String(chatId), status: "NEED_VIDEO", createdAt: { gte: new Date(Date.now() - PASSPORT_WINDOW_MS) } },
+            orderBy: { createdAt: "desc" },
+        }) : null;
+        if (waiting) {
+            const wlink = inp.instagram || waiting.link;
+            const post = await prisma.bnChannelPost.update({
+                where: { id: waiting.id },
+                data: { fileId, mediaType: "video", kind: "REEL", link: wlink, status: wlink ? "DRAFT" : "NEED_LINK",
+                    note: [waiting.note, inp.note ? `Admin izohi: ${inp.note}` : ""].filter(Boolean).join("\n") },
+            });
+            if (!wlink) return void say(chatId, "🔗 Video pasportga bog'landi. Endi reel'ning <b>Instagram linkini</b> yuboring.");
+            await draftAndPreview(post);
+            return;
+        }
         if (msg.video?.file_size && msg.video.file_size > TG_DOWNLOAD_LIMIT) {
             const mb = Math.round(msg.video.file_size / 1024 / 1024);
-            await say(chatId, `ℹ️ Video ${mb} MB — Telegram botlarga 20 MB dan kattasini eshittirmaydi, shuning uchun videodagi gapni o'qiy olmayman. Narx va ma'lumotni izohga yozing (yoki videoni 20 MB gacha siqib yuboring — kanalda ham tezroq ochiladi).`);
+            await say(chatId, `ℹ️ Video ${mb} MB — Telegram botlarga 20 MB dan kattasini eshittirmaydi, shuning uchun videodagi gapni o'qiy olmayman. Video pasportini (.json) yuboring yoki narx va ma'lumotni izohga yozing.`);
         }
         const link = kind === "UZUM" ? inp.uzum : inp.instagram;
         const post = await prisma.bnChannelPost.create({
@@ -333,12 +411,16 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
 }
 
 async function draftAndPreview(post: BnChannelPost) {
-    if (post.mediaType === "video" && post.kind === "REEL" && !(post.note || "").includes(NOTE_VOICE)) {
+    const hasMaterial = (n: string | null) => !!n && (n.includes(NOTE_VOICE) || n.includes(NOTE_PASSPORT));
+    if (post.mediaType === "video" && post.kind === "REEL" && post.fileId && !hasMaterial(post.note)) {
         await say(post.adminChatId, "🎧 Videodagi gapni eshityapman...");
         const voice = await transcribeVideo(post.fileId);
-        if (voice) {
-            post = await prisma.bnChannelPost.update({ where: { id: post.id }, data: { note: [post.note, `${NOTE_VOICE} ${voice}`].filter(Boolean).join("\n\n") } });
-        }
+        // Transkripsiya paytida pasport kelgan bo'lsa — pasport ustun, u o'zi qayta yozadi.
+        const fresh = await prisma.bnChannelPost.findUnique({ where: { id: post.id } });
+        if (!fresh || fresh.note?.includes(NOTE_PASSPORT) || !["DRAFT", "NEED_LINK"].includes(fresh.status)) return;
+        post = voice
+            ? await prisma.bnChannelPost.update({ where: { id: post.id }, data: { note: [fresh.note, `${NOTE_VOICE} ${voice}`].filter(Boolean).join("\n\n") } })
+            : fresh;
     }
     await say(post.adminChatId, "✍️ Post matnini yozyapman...");
     const caption = await generateCaption(post);
