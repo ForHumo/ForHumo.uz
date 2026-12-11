@@ -34,6 +34,13 @@ export default function middleware(req: NextRequest) {
         const url = req.nextUrl.clone();
         const path = url.pathname;
 
+        // bozornarxida.uz/12 — videodagi QR/qisqa havola → YouTube (api/bn/v/[code])
+        const code = prefix === "/bn" ? path.match(/^\/([1-9]\d{0,5})\/?$/)?.[1] : undefined;
+        if (code) {
+            url.pathname = `/api/bn/v/${code}`;
+            return NextResponse.rewrite(url);
+        }
+
         // Path allaqachon locale bilanmi?
         const localeMatch = path.match(/^\/(uz|ru|en)(\/.*)?$/);
         if (localeMatch) {

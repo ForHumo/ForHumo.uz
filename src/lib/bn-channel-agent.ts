@@ -11,6 +11,7 @@ import type { BnChannelPost } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { aiAnalyzeMediaBuffer } from "@/lib/ai";
 import { generateCaption, entitiesToHtml, instagramText, esc, plain, type TgEntity } from "@/lib/bn-channel-caption";
+import { parseVideoMessage } from "@/lib/bn-video-link-parse";
 
 const TOKEN = process.env.BN_ADMIN_BOT_TOKEN;
 export const CHANNEL = process.env.BN_CHANNEL_ID || "@BozorNarxidauz";
@@ -303,7 +304,8 @@ Kanalga kuniga 5 marta post joylayman: <b>${SLOTS.map((h) => `${h}:00`).join(", 
 Men matn yozaman → siz ✅ bosasiz → post navbatga tushadi va vaqti kelganda kanalga chiqadi.
 
 /navbat — navbatdagi postlar
-/jadval — post vaqtlari`;
+/jadval — post vaqtlari
+/havola — YouTube qisqa havolalari va QR`;
 
 export async function handleUpdate(u: TgUpdate): Promise<void> {
     if (u.callback_query) return handleCallback(u.callback_query);
@@ -319,9 +321,14 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
     if (text.startsWith("/")) {
         const cmd = text.split(/[\s@]/)[0].toLowerCase();
         if (cmd === "/navbat") return sendQueue(chatId);
+        if (cmd === "/havola") return (await import("@/lib/bn-video-links")).handleLinkCommand(chatId, text);
         if (cmd === "/jadval") return void say(chatId, `🕘 Post vaqtlari (Toshkent): <b>${SLOTS.map((h) => `${h}:00`).join(", ")}</b>\nHar slotda navbatdagi bitta post chiqadi (taxminan o'sha soat ichida). Reel va Uzum postlari almashinib turadi.\n\nKeyingi slotlar: ${nextSlotLabels(3).join(", ")}`);
         return void say(chatId, HELP);
     }
+
+    // YouTube havolasi (+ bo'lim vaqtlari) → qisqa havola va QR
+    const video = text ? parseVideoMessage(text) : null;
+    if (video) return (await import("@/lib/bn-video-links")).createFromMessage(chatId, video);
 
     // Tahrirlash rejimi: keyingi matn = yangi post matni
     if (text && !msg.video && !msg.photo) {

@@ -5114,6 +5114,20 @@ model BnChannelPost {
   @@index([adminChatId, status])
 }
 
+// Qisqa video havolasi: bozornarxida.uz/<code> → YouTube videoning shu soniyasi (Reels'dagi QR uchun).
+// Kod bir marta berilgach o'zgarmaydi; videoId/seconds admin botdan almashtiriladi.
+model BnVideoLink {
+  code      Int      @id @default(autoincrement())
+  videoId   String                               // YouTube video ID (11 belgi)
+  seconds   Int      @default(0)
+  title     String?
+  clicks    Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([videoId, seconds])
+}
+
 // AI erkin-matn intake sessiyasi — mijoz "uy kerak" (buyer) yoki "uy bor, sotaman/ijaraga" (seller)
 // deb erkin yozganda AI maydonlarni yig'adi. Tugaganda RealtorBuyer (buyer) yoki RealtorListing
 // (seller, ownerChatId bilan) ga ko'chiriladi va bu yozuv o'chiriladi. Bitta chatda bitta sessiya.

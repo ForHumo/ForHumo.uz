@@ -38,6 +38,7 @@ const cmds = await call("setMyCommands", { commands: [
     { command: "start", description: "Yordam va ko'rsatma" },
     { command: "navbat", description: "Navbatdagi postlar" },
     { command: "jadval", description: "Post vaqtlari" },
+    { command: "havola", description: "YouTube qisqa havolalari va QR" },
 ] });
 console.log("setMyCommands:", cmds.ok ? "OK" : cmds.description);
 
