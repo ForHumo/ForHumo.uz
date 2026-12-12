@@ -1,0 +1,410 @@
+// Uzum listing bot (Zayler) — yopiq Telegram bot.
+// Oqim: /yangi → rasmlar (Fayl) + bir necha qator → /keyingi → ... → /tugadi →
+// yetishmagan maydonlarni bittadan so'rash → har tovar kartasi [Tasdiqlash]/[Tahrirlash] →
+// har kategoriya uchun to'ldirilgan Uzum .xlsm fayl yuboriladi.
+// Webhook: /api/telegram/uzum-bot/webhook. Setup: node scripts/uzum-bot-setup.mjs.
+// Bot javoblari EMOJISIZ (CLAUDE.md qoidasi). AI: har tovarga 1 ta chaqiruv (aiExtractItem).
+import { put } from "@vercel/blob";
+import type { Prisma, UzumBatch, UzumItem, UzumTemplate } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { aiExtractItem } from "./ai-extract";
+import { applyAnswer, classifyMessage, nextQuestion, parseEditCommand, type TgMsg } from "./conversation";
+import { parseArticle, parseDims, parsePrice, parseWeight } from "./extract";
+import { IMAGE_PREFIX, buildRow, groupByCategory, skuCode, validateItem, type UzumFields } from "./fields";
+import { checkImage } from "./image-check";
+import { parseTemplateLists, type TemplateLists } from "./template-lists";
+import { downloadFile, esc, isAllowed, say, sendDocument, tg } from "./tg";
+import { fillTemplate } from "./xlsm-fill";
+
+export { applyAnswer, classifyMessage, nextQuestion } from "./conversation";
+export type { TgMsg } from "./conversation";
+
+export type TgCallback = { id: string; from: { id: number }; data?: string; message?: { chat: { id: number }; message_id: number } };
+export type TgUpdate = { update_id: number; message?: TgMsg; callback_query?: TgCallback };
+
+const NO_TEMPLATE = "Avval Uzum kabinetidan yangi shablonni yuklab, menga fayl qilib yuboring.";
+const EDIT_FIELD = "__edit";
+const ALBUM_DEBOUNCE_MS = 2000;
+const TZ_OFFSET_MS = 5 * 3600_000;
+
+const HELP = [
+    "<b>Zayler — Uzum fayl boti</b>",
+    "",
+    "1. /yangi — yangi partiya.",
+    "2. Tovar rasmlarini <b>Fayl</b> qilib yuboring (skrepka > Fayl), 1080x1440, 3:4.",
+    "3. Tovar haqida bir necha qator: artikul, brend, mamlakat, narx, eski narx, og'irlik, o'lcham, MXIK, qaysi mashinaga.",
+    "4. /keyingi — keyingi tovarga o'tish.",
+    "5. /tugadi — bot yetishmaganini so'raydi, har tovarni tasdiqlaysiz va Uzum .xlsm fayl keladi.",
+    "",
+    "/shablon — shablon holati. /bekor — partiyani bekor qilish.",
+].join("\n");
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ── Shablon ──
+const listsCache = new Map<string, TemplateLists>();
+
+async function activeTemplate(): Promise<{ tpl: UzumTemplate; lists: TemplateLists } | null> {
+    const tpl = await prisma.uzumTemplate.findFirst({ orderBy: { uploadedAt: "desc" } });
+    if (!tpl) return null;
+    let lists = listsCache.get(tpl.id);
+    if (!lists) {
+        const r = await fetch(tpl.listsUrl);
+        if (!r.ok) return null;
+        lists = (await r.json()) as TemplateLists;
+        listsCache.set(tpl.id, lists);
+    }
+    return { tpl, lists };
+}
+
+async function saveTemplate(chatId: number, fileId: string) {
+    const buf = await downloadFile(fileId);
+    if (!buf) return void say(chatId, "Faylni yuklab bo'lmadi (20 MB dan katta bo'lmasin).");
+    let lists: TemplateLists;
+    try {
+        lists = await parseTemplateLists(new Uint8Array(buf));
+    } catch {
+        return void say(chatId, "Bu Uzum \"Fayldan yuklash\" shabloniga o'xshamaydi. Kabinetdan yuklab olingan .xlsm faylni yuboring.");
+    }
+    if (!lists.categories.length || !lists.brands.length) return void say(chatId, "Shablon ichida kategoriya yoki brend ro'yxati topilmadi.");
+    const stamp = Date.now();
+    const file = await put(`uzum/template/${stamp}.xlsm`, buf, { access: "public", addRandomSuffix: true });
+    const json = await put(`uzum/template/${stamp}-lists.json`, JSON.stringify(lists), { access: "public", addRandomSuffix: true, contentType: "application/json" });
+    const tpl = await prisma.uzumTemplate.create({ data: { blobUrl: file.url, listsUrl: json.url } });
+    listsCache.set(tpl.id, lists);
+    await say(chatId, `Shablon saqlandi: ${lists.categories.length} kategoriya, ${lists.brands.length} brend.`);
+}
+
+// ── Partiya / tovar ──
+async function openBatch(chatId: number): Promise<UzumBatch | null> {
+    return prisma.uzumBatch.findFirst({ where: { chatId: String(chatId), status: { in: ["OPEN", "REVIEW"] } }, orderBy: { createdAt: "desc" } });
+}
+
+async function newItem(batchId: string): Promise<UzumItem> {
+    const last = await prisma.uzumItem.findFirst({ where: { batchId }, orderBy: { order: "desc" } });
+    return prisma.uzumItem.create({ data: { batchId, order: (last?.order ?? 0) + 1 } });
+}
+
+async function currentItem(batchId: string): Promise<UzumItem> {
+    const it = await prisma.uzumItem.findFirst({ where: { batchId, status: "DRAFT" }, orderBy: { order: "desc" } });
+    return it ?? newItem(batchId);
+}
+
+const fieldsOf = (it: UzumItem) => (it.fields ?? {}) as Partial<UzumFields>;
+const itemLabel = (it: UzumItem) => `${it.order}-tovar${fieldsOf(it).article ? ` (${fieldsOf(it).article})` : ""}`;
+
+async function imageUrlsOf(it: UzumItem): Promise<string[]> {
+    if (!it.imageIds.length) return [];
+    const imgs = await prisma.uzumImage.findMany({ where: { id: { in: it.imageIds } } });
+    const byId = new Map(imgs.map((i) => [i.id, i]));
+    return it.imageIds.map((id) => byId.get(id)).filter(Boolean).map((i) => `${IMAGE_PREFIX}${i!.id}.${i!.ext}`);
+}
+
+/** Tovar uchun maydonlarni yig'adi: SKU xotirasi + 1 ta AI chaqiruvi + matndagi aniq raqamlar. */
+async function extractItem(it: UzumItem, lists: TemplateLists): Promise<Partial<UzumFields>> {
+    const notes = it.notes.trim();
+    const article = parseArticle(notes) ?? fieldsOf(it).article;
+    const memo = article ? await prisma.uzumSkuMemo.findFirst({ where: { sku: { endsWith: article } }, orderBy: { updatedAt: "desc" } }) : null;
+    const memoFields: Partial<UzumFields> = {};
+    if (memo) {
+        if (memo.mxik) memoFields.mxik = memo.mxik;
+        if (memo.categoryId) memoFields.categoryId = memo.categoryId;
+        if (memo.brand) memoFields.brand = memo.brand;
+        if (memo.country) memoFields.country = memo.country;
+        if (memo.weightG) memoFields.weightG = memo.weightG;
+        if (memo.heightMm) memoFields.heightMm = memo.heightMm;
+        if (memo.widthMm) memoFields.widthMm = memo.widthMm;
+        if (memo.lengthMm) memoFields.lengthMm = memo.lengthMm;
+    }
+    const ai = notes ? await aiExtractItem({ notes, memo: memoFields, categories: lists.categories, brands: lists.brands, countries: lists.countries }) : {};
+    // Dollar narx: AI raqamini olmaymiz — bot so'mda so'raydi.
+    if (parsePrice(notes) === "usd" && !/so'?m|sum|сум/i.test(notes)) { delete ai.price; delete ai.oldPrice; }
+    const det: Partial<UzumFields> = {};
+    if (article) det.article = article;
+    const w = parseWeight(notes);
+    if (w) det.weightG = w;
+    const d = parseDims(notes);
+    if (d) Object.assign(det, d);
+    return { ...ai, ...memoFields, ...fieldsOf(it), ...det, imageUrls: await imageUrlsOf(it) };
+}
+
+async function finalizeDraft(it: UzumItem, lists: TemplateLists): Promise<boolean> {
+    if (!it.imageIds.length && !it.notes.trim()) {
+        await prisma.uzumItem.delete({ where: { id: it.id } });
+        return false;
+    }
+    const fields = await extractItem(it, lists);
+    await prisma.uzumItem.update({ where: { id: it.id }, data: { fields: fields as Prisma.InputJsonValue, status: "NEED_INFO" } });
+    return true;
+}
+
+// ── Rasm ──
+async function handleImage(chatId: number, m: TgMsg) {
+    const doc = m.document!;
+    const batch = await openBatch(chatId);
+    if (!batch) return void say(chatId, "Avval /yangi buyrug'ini bering.");
+    let item: UzumItem | null;
+    if (batch.status === "REVIEW") {
+        item = await prisma.uzumItem.findFirst({ where: { batchId: batch.id, pendingField: "imageUrls" } });
+        if (!item) return void say(chatId, "Partiya ko'rib chiqilmoqda. Rasm qo'shish uchun tovar kartasida Tahrirlash'ni bosing yoki yangi partiyani keyin oching.");
+    } else item = await currentItem(batch.id);
+    if (item.fileUniqueIds.includes(doc.file_unique_id)) return; // takroriy rasm — jim o'tkaziladi
+    const buf = await downloadFile(doc.file_id);
+    if (!buf) return void say(chatId, `${esc(doc.file_name ?? "Rasm")}: yuklab bo'lmadi (20 MB dan katta bo'lmasin).`);
+    const c = await checkImage(buf);
+    if (!c.ok) return void say(chatId, `${esc(doc.file_name ?? "Rasm")}: ${esc(c.reason)}`);
+    const blob = await put(`uzum/${batch.id}/${doc.file_unique_id}.${c.ext}`, buf, { access: "public", contentType: `image/${c.format}`, addRandomSuffix: true });
+    const img = await prisma.uzumImage.create({
+        data: { blobUrl: blob.url, ext: c.ext, width: c.width, height: c.height, bytes: buf.length, fileUniqueId: doc.file_unique_id },
+    });
+    const updated = await prisma.uzumItem.update({
+        where: { id: item.id },
+        data: { imageIds: { push: img.id }, fileUniqueIds: { push: doc.file_unique_id } },
+    });
+    const mineAt = m.caption?.trim() ? (await appendNotes(updated.id, m.caption))?.updatedAt ?? updated.updatedAt : updated.updatedAt;
+    // Albom: oxirgi rasmdan 2 s keyin bitta umumiy javob (keyinroq o'zgarish bo'lsa — javobni u beradi).
+    await sleep(ALBUM_DEBOUNCE_MS);
+    const fresh = await prisma.uzumItem.findUnique({ where: { id: item.id } });
+    if (!fresh || fresh.updatedAt.getTime() > mineAt.getTime()) return;
+    if (batch.status === "REVIEW") {
+        const urls = await imageUrlsOf(fresh);
+        await prisma.uzumItem.update({ where: { id: fresh.id }, data: { pendingField: null, fields: { ...fieldsOf(fresh), imageUrls: urls } as Prisma.InputJsonValue } });
+        return advance(chatId, batch.id);
+    }
+    await say(chatId, `${itemLabel(fresh)}: rasmlar qabul qilindi, jami ${fresh.imageIds.length} ta. Endi tovar haqida yozing yoki /keyingi.`);
+}
+
+async function appendNotes(itemId: string, text: string): Promise<UzumItem | null> {
+    const it = await prisma.uzumItem.findUnique({ where: { id: itemId } });
+    if (!it) return null;
+    return prisma.uzumItem.update({ where: { id: itemId }, data: { notes: it.notes ? `${it.notes}\n${text.trim()}` : text.trim() } });
+}
+
+// ── Matn ──
+async function handleText(chatId: number, text: string, lists: TemplateLists) {
+    const batch = await openBatch(chatId);
+    if (!batch) return void say(chatId, "Avval /yangi buyrug'ini bering.");
+    if (batch.status === "REVIEW") {
+        const it = await prisma.uzumItem.findFirst({ where: { batchId: batch.id, pendingField: { not: null } }, orderBy: { order: "asc" } });
+        if (!it) return void say(chatId, "Kartadagi tugmalardan birini bosing: Tasdiqlash yoki Tahrirlash.");
+        return answerPending(chatId, batch.id, it, text, lists);
+    }
+    const cur = await currentItem(batch.id);
+    const newArt = parseArticle(text);
+    const curArt = parseArticle(cur.notes);
+    if (newArt && curArt && newArt !== curArt) {
+        const next = await prisma.uzumItem.create({ data: { batchId: batch.id, order: cur.order + 1, notes: text.trim() } });
+        return void say(chatId, `Yangi artikul ${esc(newArt)}. Bu yangi tovarmi?`, {
+            reply_markup: { inline_keyboard: [[{ text: "Ha, yangi", callback_data: `n:${next.id}:y` }, { text: "Yo'q, shu tovar", callback_data: `n:${next.id}:n` }]] },
+        });
+    }
+    await appendNotes(cur.id, text);
+}
+
+async function answerPending(chatId: number, batchId: string, it: UzumItem, text: string, lists: TemplateLists) {
+    const f = fieldsOf(it);
+    if (it.pendingField === EDIT_FIELD) {
+        const cmd = parseEditCommand(text);
+        if (cmd) {
+            const r = applyAnswer(f, cmd.field, cmd.value, lists);
+            if (r.error) return void say(chatId, esc(r.error));
+            await prisma.uzumItem.update({ where: { id: it.id }, data: { fields: r.fields as Prisma.InputJsonValue, pendingField: null, status: "NEED_INFO" } });
+        } else {
+            const notes = `${it.notes}\nTuzatish: ${text.trim()}`;
+            const ai = await aiExtractItem({ notes, memo: f, categories: lists.categories, brands: lists.brands, countries: lists.countries });
+            await prisma.uzumItem.update({ where: { id: it.id }, data: { notes, fields: { ...f, ...ai, imageUrls: f.imageUrls ?? [] } as Prisma.InputJsonValue, pendingField: null, status: "NEED_INFO" } });
+        }
+        return advance(chatId, batchId);
+    }
+    const field = it.pendingField as keyof UzumFields;
+    const r = applyAnswer(f, field, text, lists);
+    if (r.error) return void say(chatId, esc(r.error));
+    await prisma.uzumItem.update({ where: { id: it.id }, data: { fields: r.fields as Prisma.InputJsonValue, pendingField: null } });
+    return advance(chatId, batchId);
+}
+
+// ── Ko'rib chiqish ──
+const removeKb = { reply_markup: { remove_keyboard: true } };
+
+async function advance(chatId: number, batchId: string) {
+    const items = await prisma.uzumItem.findMany({ where: { batchId }, orderBy: { order: "asc" } });
+    const it = items.find((x) => x.status !== "APPROVED");
+    if (!it) return buildAndSend(chatId, batchId);
+    const tpl = await activeTemplate();
+    if (!tpl) return void say(chatId, NO_TEMPLATE);
+    const f = fieldsOf(it);
+    const q = nextQuestion(f);
+    if (q) {
+        await prisma.uzumItem.update({ where: { id: it.id }, data: { pendingField: q.field, status: "NEED_INFO" } });
+        const kb = q.buttons ? { reply_markup: { keyboard: q.buttons.map((r) => r.map((t) => ({ text: t }))), one_time_keyboard: true, resize_keyboard: true } } : removeKb;
+        return void say(chatId, `<b>${esc(itemLabel(it))}</b>\n${esc(q.text)}`, kb);
+    }
+    const errors = validateItem(f as UzumFields, tpl.lists);
+    if (errors.length) {
+        await prisma.uzumItem.update({ where: { id: it.id }, data: { pendingField: EDIT_FIELD, status: "NEED_INFO" } });
+        return void say(chatId, `<b>${esc(itemLabel(it))}</b> — tuzatish kerak:\n${errors.map((e) => `- ${esc(e)}`).join("\n")}\n\n${EDIT_HINT}`, removeKb);
+    }
+    if (it.status === "READY") return; // karta allaqachon yuborilgan, tugma kutilmoqda
+    await prisma.uzumItem.update({ where: { id: it.id }, data: { status: "READY", pendingField: null } });
+    await sendPreview(chatId, it, f as UzumFields, tpl.lists, items.length);
+}
+
+const EDIT_HINT = "Tuzatish uchun \"maydon: qiymat\" yozing (narx, eski narx, mxik, brend, mamlakat, kategoriya, og'irlik, o'lcham, nom ru, nom uz, tavsif ru, tavsif uz) yoki nimani o'zgartirishni oddiy so'z bilan yozing.";
+
+async function sendPreview(chatId: number, it: UzumItem, f: UzumFields, lists: TemplateLists, total: number) {
+    const cat = lists.categories.find((c) => c.id === f.categoryId);
+    const fmt = (n: number) => n.toLocaleString("ru-RU").replace(/ /g, " ");
+    const fit = it.notes.split("\n").find((l) => /uchun|mos|подходит|для |tahoe|chevrolet|gmc|cadillac/i.test(l));
+    const caption = [
+        `<b>${it.order}/${total} — ${esc(f.nameUz)}</b>`,
+        esc(f.nameRu),
+        `Kategoriya: ${esc(cat?.title ?? f.categoryId)}`,
+        `Narx: ${fmt(f.price)} so'm (eski ${fmt(f.oldPrice)})`,
+        `SKU: ${esc(skuCode(f.brand, f.article, f.skuSuffix))} | ${esc(f.brand)} | ${esc(f.country)}`,
+        `MXIK: ${f.mxik} | ${f.weightG} g | ${f.heightMm}x${f.widthMm}x${f.lengthMm} mm | ${f.imageUrls.length} rasm`,
+        fit ? `Moslik: ${esc(fit.slice(0, 200))}` : "",
+    ].filter(Boolean).join("\n");
+    const kb = { inline_keyboard: [[{ text: "Tasdiqlash", callback_data: `ok:${it.id}` }, { text: "Tahrirlash", callback_data: `ed:${it.id}` }]] };
+    const r = await tg<{ message_id: number }>("sendPhoto", { chat_id: chatId, photo: f.imageUrls[0], caption, parse_mode: "HTML", reply_markup: kb });
+    const sent = r.ok ? r : await say(chatId, caption, { reply_markup: kb });
+    if (sent.ok && sent.result) await prisma.uzumItem.update({ where: { id: it.id }, data: { previewMsgId: sent.result.message_id } });
+}
+
+async function headOk(url: string): Promise<boolean> {
+    try {
+        const r = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(5000) });
+        return r.ok && (r.headers.get("content-type") ?? "").startsWith("image/");
+    } catch {
+        return false;
+    }
+}
+
+function stampTashkent(d = new Date()): string {
+    const t = new Date(d.getTime() + TZ_OFFSET_MS).toISOString();
+    return `${t.slice(0, 10).replace(/-/g, "")}-${t.slice(11, 16).replace(":", "")}`;
+}
+
+async function buildAndSend(chatId: number, batchId: string) {
+    const tpl = await activeTemplate();
+    if (!tpl) return void say(chatId, NO_TEMPLATE);
+    const items = await prisma.uzumItem.findMany({ where: { batchId }, orderBy: { order: "asc" } });
+    const all = items.map((it) => ({ it, f: fieldsOf(it) as UzumFields }));
+    const problems: string[] = [];
+    for (const { it, f } of all) {
+        for (const e of validateItem(f, tpl.lists)) problems.push(`${itemLabel(it)}: ${e}`);
+        const heads = await Promise.all(f.imageUrls.map(headOk));
+        heads.forEach((ok, i) => { if (!ok) problems.push(`${itemLabel(it)}: ${i + 1}-rasm havolasi ochilmadi`); });
+    }
+    if (problems.length) return void say(chatId, `Fayl yuborilmadi:\n${problems.map((p) => `- ${esc(p)}`).join("\n")}`);
+
+    const tplRes = await fetch(tpl.tpl.blobUrl);
+    if (!tplRes.ok) return void say(chatId, "Shablon faylini o'qib bo'lmadi. Shablonni qayta yuboring.");
+    const bytes = new Uint8Array(await tplRes.arrayBuffer());
+    const stamp = stampTashkent();
+    for (const [catId, group] of groupByCategory(all.map((x) => x.f))) {
+        const cat = tpl.lists.categories.find((c) => c.id === catId)!;
+        const out = await fillTemplate(bytes, { category: cat, rows: group.map((f) => buildRow(f, cat)) });
+        const r = await sendDocument(chatId, out, `zayler-uzum-${catId}-${stamp}.xlsm`, `${esc(cat.title)}: ${group.length} ta tovar`);
+        if (!r.ok) return void say(chatId, `Faylni yuborib bo'lmadi: ${esc(r.description ?? "")}`);
+    }
+    for (const { f } of all) {
+        const sku = skuCode(f.brand, f.article, f.skuSuffix);
+        const data = { mxik: f.mxik, categoryId: f.categoryId, brand: f.brand, country: f.country, weightG: f.weightG, heightMm: f.heightMm, widthMm: f.widthMm, lengthMm: f.lengthMm };
+        await prisma.uzumSkuMemo.upsert({ where: { sku }, create: { sku, ...data }, update: data });
+    }
+    await prisma.uzumBatch.update({ where: { id: batchId }, data: { status: "DONE" } });
+    await say(chatId, "Tayyor. Faylni Uzum kabinetida \"Fayldan yuklash\" orqali yuklang. Yangi partiya: /yangi", removeKb);
+}
+
+// ── Buyruqlar ──
+async function handleCommand(chatId: number, cmdRaw: string, lists: TemplateLists | null) {
+    const cmd = cmdRaw.split(/[\s@]/)[0].toLowerCase();
+    if (cmd === "/start") return void say(chatId, HELP);
+    if (cmd === "/shablon") {
+        const t = await activeTemplate();
+        return void say(chatId, t
+            ? `Joriy shablon: ${t.tpl.uploadedAt.toISOString().slice(0, 10)}, ${t.lists.categories.length} kategoriya. Yangilash uchun yangi .xlsm faylni yuboring.`
+            : NO_TEMPLATE);
+    }
+    if (!lists) return void say(chatId, NO_TEMPLATE);
+    const batch = await openBatch(chatId);
+    if (cmd === "/yangi") {
+        if (batch) return void say(chatId, "Avvalgisini /tugadi yoki /bekor qiling.");
+        const b = await prisma.uzumBatch.create({ data: { chatId: String(chatId) } });
+        await newItem(b.id);
+        return void say(chatId, "Yangi partiya ochildi. 1-tovar rasmlarini Fayl qilib yuboring va ma'lumotlarini yozing.");
+    }
+    if (cmd === "/bekor") {
+        if (!batch) return void say(chatId, "Ochiq partiya yo'q.");
+        await prisma.uzumBatch.update({ where: { id: batch.id }, data: { status: "CANCELLED" } });
+        return void say(chatId, "Partiya bekor qilindi.", removeKb);
+    }
+    if (!batch) return void say(chatId, "Ochiq partiya yo'q. /yangi");
+    if (cmd === "/keyingi") {
+        if (batch.status !== "OPEN") return void say(chatId, "Partiya ko'rib chiqilmoqda.");
+        const cur = await currentItem(batch.id);
+        if (!cur.imageIds.length && !cur.notes.trim()) return void say(chatId, "Joriy tovar hali bo'sh.");
+        await finalizeDraft(cur, lists);
+        const next = await newItem(batch.id);
+        return void say(chatId, `${cur.order}-tovar saqlandi. ${next.order}-tovar rasmlarini yuboring.`);
+    }
+    if (cmd === "/tugadi") {
+        if (batch.status === "OPEN") {
+            const drafts = await prisma.uzumItem.findMany({ where: { batchId: batch.id, status: "DRAFT" }, orderBy: { order: "asc" } });
+            for (const d of drafts) await finalizeDraft(d, lists);
+            const count = await prisma.uzumItem.count({ where: { batchId: batch.id } });
+            if (!count) return void say(chatId, "Partiyada tovar yo'q. Rasm va ma'lumot yuboring.");
+            await prisma.uzumBatch.update({ where: { id: batch.id }, data: { status: "REVIEW" } });
+            await say(chatId, `${count} ta tovar. Yetishmagan ma'lumotlarni so'rayman.`);
+        }
+        return advance(chatId, batch.id);
+    }
+    return void say(chatId, HELP);
+}
+
+// ── Callback tugmalar ──
+async function handleCallback(cq: TgCallback) {
+    const answer = (text?: string) => tg("answerCallbackQuery", { callback_query_id: cq.id, text });
+    if (!isAllowed(cq.from.id)) return void answer("Ruxsat yo'q.");
+    const chatId = cq.message?.chat.id;
+    const [kind, id, arg] = (cq.data ?? "").split(":");
+    if (!chatId || !id) return void answer();
+    const it = await prisma.uzumItem.findUnique({ where: { id }, include: { batch: true } });
+    if (!it || it.batch.chatId !== String(chatId) || !["OPEN", "REVIEW"].includes(it.batch.status)) return void answer("Eskirgan tugma.");
+    await answer();
+    if (kind === "n") {
+        if (arg === "n") {
+            const prev = await prisma.uzumItem.findFirst({ where: { batchId: it.batchId, order: { lt: it.order } }, orderBy: { order: "desc" } });
+            if (prev) await appendNotes(prev.id, it.notes);
+            await prisma.uzumItem.delete({ where: { id: it.id } });
+            return void say(chatId, "Shu tovarga qo'shildi.");
+        }
+        return void say(chatId, `${it.order}-tovar boshlandi. Rasmlarini Fayl qilib yuboring.`);
+    }
+    if (kind === "ok") {
+        if (it.status !== "READY") return;
+        await prisma.uzumItem.update({ where: { id: it.id }, data: { status: "APPROVED", pendingField: null } });
+        return advance(chatId, it.batchId);
+    }
+    if (kind === "ed") {
+        await prisma.uzumItem.update({ where: { id: it.id }, data: { status: "NEED_INFO", pendingField: EDIT_FIELD } });
+        return void say(chatId, `<b>${esc(itemLabel(it))}</b>\n${EDIT_HINT}`);
+    }
+}
+
+export async function handleUpdate(u: TgUpdate): Promise<void> {
+    if (u.callback_query) return handleCallback(u.callback_query);
+    const m = u.message;
+    if (!m?.from) return;
+    const chatId = m.chat.id;
+    if (!isAllowed(m.from.id)) return void say(chatId, "Ruxsat yo'q.");
+    const kind = classifyMessage(m);
+    if (kind === "template_file") return saveTemplate(chatId, m.document!.file_id);
+    const tpl = await activeTemplate();
+    if (kind === "command") return handleCommand(chatId, m.text!.trim(), tpl?.lists ?? null);
+    if (!tpl) return void say(chatId, NO_TEMPLATE);
+    if (kind === "photo_compressed") return void say(chatId, "Bu rasm siqilgan. Uni Fayl qilib yuboring (skrepka > Fayl).");
+    if (kind === "image_file") return handleImage(chatId, m);
+    if (kind === "text") return handleText(chatId, m.text!, tpl.lists);
+    return void say(chatId, "Bu turdagi xabarni tushunmayman. Rasmni Fayl qilib, ma'lumotni matn qilib yuboring. /start");
+}

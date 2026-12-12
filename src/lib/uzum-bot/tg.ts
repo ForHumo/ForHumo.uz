@@ -1,0 +1,70 @@
+// Uzum listing bot — Telegram API yordamchilari (BN admin bot naqshi).
+import { createHash } from "crypto";
+
+const TOKEN = () => process.env.UZUM_BOT_TOKEN;
+const OWNER_IDS = ["8090445018"]; // @AbduvorisKakhramonov (ega)
+export const MAX_TG_DOWNLOAD = 20 * 1024 * 1024; // Bot API getFile chegarasi
+
+/** Webhook secret tokendan hosil qilinadi — alohida env shart emas. */
+export function webhookSecret(): string | null {
+    const t = TOKEN();
+    if (!t) return null;
+    return createHash("sha256").update(`uzum-bot:${t}`).digest("hex").slice(0, 48);
+}
+
+export function isAllowed(userId: number): boolean {
+    const extra = (process.env.UZUM_BOT_ALLOWED_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
+    return [...OWNER_IDS, ...extra].includes(String(userId));
+}
+
+type TgResp<T = unknown> = { ok: boolean; result?: T; description?: string };
+
+export async function tg<T = unknown>(method: string, body: Record<string, unknown>): Promise<TgResp<T>> {
+    const t = TOKEN();
+    if (!t) return { ok: false, description: "no_token" };
+    try {
+        const r = await fetch(`https://api.telegram.org/bot${t}/${method}`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        });
+        return (await r.json().catch(() => ({ ok: false, description: "bad_json" }))) as TgResp<T>;
+    } catch (e) {
+        return { ok: false, description: String(e).slice(0, 200) };
+    }
+}
+
+export function esc(s: string): string {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export async function say(chatId: number | string, text: string, extra: Record<string, unknown> = {}) {
+    return tg<{ message_id: number }>("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+}
+
+export async function sendDocument(chatId: number | string, bytes: Uint8Array, filename: string, caption?: string) {
+    const t = TOKEN();
+    if (!t) return { ok: false, description: "no_token" } as TgResp;
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    if (caption) { form.append("caption", caption); form.append("parse_mode", "HTML"); }
+    form.append("document", new Blob([new Uint8Array(bytes)], { type: "application/vnd.ms-excel.sheet.macroEnabled.12" }), filename);
+    try {
+        const r = await fetch(`https://api.telegram.org/bot${t}/sendDocument`, { method: "POST", body: form });
+        return (await r.json().catch(() => ({ ok: false, description: "bad_json" }))) as TgResp;
+    } catch (e) {
+        return { ok: false, description: String(e).slice(0, 200) } as TgResp;
+    }
+}
+
+/** Telegram'dan fayl yuklab olish (Bot API: <= 20 MB). */
+export async function downloadFile(fileId: string): Promise<Buffer | null> {
+    const t = TOKEN();
+    if (!t) return null;
+    const f = await tg<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId });
+    if (!f.ok || !f.result?.file_path || (f.result.file_size ?? 0) > MAX_TG_DOWNLOAD) return null;
+    try {
+        const r = await fetch(`https://api.telegram.org/file/bot${t}/${f.result.file_path}`);
+        return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+    } catch {
+        return null;
+    }
+}
