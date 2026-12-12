@@ -1,7 +1,7 @@
 // Uzum listing bot — Telegram API yordamchilari (BN admin bot naqshi).
 import { createHash } from "crypto";
 
-const TOKEN = () => process.env.UZUM_BOT_TOKEN;
+const TOKEN = () => process.env.ZAYLER_BOT || process.env.UZUM_BOT_TOKEN;
 const OWNER_IDS = ["8090445018"]; // @AbduvorisKakhramonov (ega)
 export const MAX_TG_DOWNLOAD = 20 * 1024 * 1024; // Bot API getFile chegarasi
 

@@ -146,7 +146,7 @@ VAPID_SUBJECT             # mailto: yoki https:// (Web Push subject)
 GOOGLE_SITE_VERIFICATION  # ixtiyoriy — Google Search Console tasdiqlash tokeni
 YANDEX_SITE_VERIFICATION  # ixtiyoriy — Yandex.Webmaster tasdiqlash tokeni
 BING_SITE_VERIFICATION    # ixtiyoriy — Bing Webmaster (msvalidate.01)
-UZUM_BOT_TOKEN            # Uzum listing bot (BotFather); webhook secret shundan derive
+ZAYLER_BOT                # Uzum listing bot tokeni (BotFather; eski nom UZUM_BOT_TOKEN ham o'qiladi); webhook secret shundan derive
 UZUM_BOT_ALLOWED_IDS      # ixtiyoriy — vergul bilan Telegram user id (ega 8090445018 doim ruxsatli)
 ```
 

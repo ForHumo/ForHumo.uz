@@ -1,6 +1,6 @@
 // Uzum listing bot (Zayler) — webhook + menyu sozlash.
 // Ishga tushirish: node scripts/uzum-bot-setup.mjs
-// Token .env.local'dagi UZUM_BOT_TOKEN'dan o'qiladi (ekranga chiqarilmaydi).
+// Token .env.local'dagi ZAYLER_BOT'dan o'qiladi (ekranga chiqarilmaydi).
 // Secret = sha256("uzum-bot:" + token)[0..48] — src/lib/uzum-bot/tg.ts webhookSecret() bilan bir xil.
 import { readFileSync } from "fs";
 import { createHash } from "crypto";
@@ -10,9 +10,9 @@ const env = Object.fromEntries(
         .split(/\r?\n/).filter((l) => /^[A-Z0-9_]+=/.test(l))
         .map((l) => { const i = l.indexOf("="); return [l.slice(0, i), l.slice(i + 1).replace(/^["']|["']$/g, "")]; }),
 );
-const TOKEN = process.env.UZUM_BOT_TOKEN || env.UZUM_BOT_TOKEN;
+const TOKEN = process.env.ZAYLER_BOT || env.ZAYLER_BOT || process.env.UZUM_BOT_TOKEN || env.UZUM_BOT_TOKEN;
 const BASE = "https://www.forhumo.uz"; // www SHART (apex 307 redirect — Telegram kuzatmaydi)
-if (!TOKEN) { console.error("UZUM_BOT_TOKEN topilmadi (.env.local)"); process.exit(1); }
+if (!TOKEN) { console.error("ZAYLER_BOT topilmadi (.env.local)"); process.exit(1); }
 
 const secret = createHash("sha256").update(`uzum-bot:${TOKEN}`).digest("hex").slice(0, 48);
 const call = async (method, body = {}) => {
