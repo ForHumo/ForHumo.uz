@@ -9,21 +9,26 @@ import type { Prisma, UzumBatch, UzumItem, UzumTemplate } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { aiExtractItem } from "./ai-extract";
 import { applyAnswer, classifyMessage, hasDataRows, mergeExtracted, mergeFreeEdit, nextQuestion, parseEditCommand, type TgMsg } from "./conversation";
-import { parseArticle, parseDims, parsePrice, parseWeight } from "./extract";
+import { normalizeUzLatin, parseArticle, parseDims, parsePrice, parseWeight } from "./extract";
+import sharp from "sharp";
+import { approvalStep, requiredApprovals, teamIds } from "./approval";
+import { copyFieldsFrom, retargetArticle } from "./copy";
+import { aiAnalyzeUzumError } from "./uzum-errors-ai";
+import { MAX_VOICE_BYTES, transcribeVoice } from "./voice";
 import { IMAGE_PREFIX, buildRow, groupByCategory, skuCode, validateItem, type UzumFields } from "./fields";
 import { checkImage } from "./image-check";
 import { parseTemplateLists, type TemplateLists } from "./template-lists";
 import { readSheet } from "./xlsx-read";
 import JSZip from "jszip";
-import { downloadFile, esc, isStaticAllowed, say, sendDocument, tg } from "./tg";
-import { commandsFor, isOwner, parseAccessCommand } from "./access";
-import { batchKb, cancelConfirmKb, cardKb, code, isPrivateChat, memberListText, menuKb, newItemKb, parseAction, publicReply, removeConfirmKb } from "./ui";
+import { downloadFile, envAllowedIds, esc, isStaticAllowed, say, sendDocument, tg } from "./tg";
+import { OWNER_ID, commandsFor, isOwner, parseAccessCommand } from "./access";
+import { batchKb, cancelConfirmKb, cardKb, code, isPrivateChat, memberListText, menuKb, newItemKb, parseAction, publicReply, removeConfirmKb, reviewKb } from "./ui";
 import { fillTemplate } from "./xlsm-fill";
 
 export { applyAnswer, classifyMessage, nextQuestion } from "./conversation";
 export type { TgMsg } from "./conversation";
 
-export type TgCallback = { id: string; from: { id: number }; data?: string; message?: { chat: { id: number; type?: string }; message_id: number } };
+export type TgCallback = { id: string; from: { id: number; first_name?: string }; data?: string; message?: { chat: { id: number; type?: string }; message_id: number } };
 export type TgUpdate = { update_id: number; message?: TgMsg; callback_query?: TgCallback };
 
 const NO_TEMPLATE = "📄 Avval Uzum kabinetidan yangi shablonni yuklab, menga fayl qilib yuboring.";
@@ -39,7 +44,12 @@ const HELP = [
     "2️⃣ 📎 Tovar rasmlarini <b>Fayl</b> qilib yuboring (skrepka > Fayl), 1080x1440, 3:4.",
     "3️⃣ 📝 Tovar haqida bir necha qator: artikul, brend, mamlakat, narx, eski narx, og'irlik, o'lcham, MXIK, qaysi mashinaga.",
     "4️⃣ ➡️ /keyingi — keyingi tovarga o'tish.",
-    "5️⃣ ✅ /tugadi — bot yetishmaganini so'raydi, har tovarni tasdiqlaysiz va Uzum .xlsm fayl keladi.",
+    "5️⃣ ✅ /tugadi — bot yetishmaganini so'raydi, har tovarni IKKALA admin tasdiqlaydi va Uzum .xlsm fayl keladi.",
+    "",
+    "📸 Qutidagi yorliq (stiker) rasmini ham yuboring — bot artikul, brend va mamlakatni o'zi o'qiydi.",
+    "🎙 Ma'lumotni ovozli xabar bilan aytsangiz ham bo'ladi.",
+    "📋 /nusxa ARTIKUL — oldingi tovardan nom, tavsif, MXIK, kategoriya, o'lchamni ko'chiradi.",
+    "🛠 /xato — Uzum faylni rad etsa: xato skrinshoti, matni yoki faylini yuboring, bot tuzatadi.",
     "",
     "📄 /shablon — shablon holati. ✖️ /bekor — partiyani bekor qilish.",
 ].join("\n");
@@ -112,7 +122,10 @@ async function imageUrlsOf(it: UzumItem): Promise<string[]> {
 async function extractItem(it: UzumItem, lists: TemplateLists): Promise<Partial<UzumFields>> {
     const notes = it.notes.trim();
     const prev = fieldsOf(it);
-    const ai = notes ? await aiExtractItem({ notes, memo: null, categories: lists.categories, brands: lists.brands, countries: lists.countries }) : {};
+    const images = await labelImages(it);
+    const ai = notes || images.length
+        ? await aiExtractItem({ notes, memo: null, categories: lists.categories, brands: lists.brands, countries: lists.countries, images })
+        : {};
     // Dollar narx: AI raqamini olmaymiz — bot so'mda so'raydi.
     if (parsePrice(notes) === "usd" && !/so'?m|sum|сум/i.test(notes)) { delete ai.price; delete ai.oldPrice; }
     const det: Partial<UzumFields> = {};
@@ -134,7 +147,24 @@ async function extractItem(it: UzumItem, lists: TemplateLists): Promise<Partial<
         if (memo.widthMm) memoFields.widthMm = memo.widthMm;
         if (memo.lengthMm) memoFields.lengthMm = memo.lengthMm;
     }
-    return mergeExtracted({ memo: memoFields, ai, prev, det, imageUrls: await imageUrlsOf(it) });
+    const merged = mergeExtracted({ memo: memoFields, ai, prev, det, imageUrls: await imageUrlsOf(it) });
+    return it.copyOf ? retargetArticle(merged, it.copyOf) : merged;
+}
+
+/** Yorliqni o'qish uchun rasmlar: 768px gacha kichraytirilgan JPEG (har biri ~258 token). Ko'pi bilan 6 ta. */
+async function labelImages(it: UzumItem): Promise<{ mime_type: string; data: string }[]> {
+    if (!it.imageIds.length) return [];
+    const imgs = await prisma.uzumImage.findMany({ where: { id: { in: it.imageIds.slice(0, 6) } } });
+    const out: { mime_type: string; data: string }[] = [];
+    for (const img of imgs) {
+        try {
+            const r = await fetch(img.blobUrl);
+            if (!r.ok) continue;
+            const small = await sharp(Buffer.from(await r.arrayBuffer())).resize(768, 768, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer();
+            out.push({ mime_type: "image/jpeg", data: small.toString("base64") });
+        } catch { /* bitta rasm o'qilmasa — qolganlari bilan davom */ }
+    }
+    return out;
 }
 
 async function finalizeDraft(it: UzumItem, lists: TemplateLists): Promise<boolean> {
@@ -276,10 +306,31 @@ async function sendPreview(chatId: number, it: UzumItem, f: UzumFields, lists: T
         `📦 ${f.weightG} g | ${f.heightMm}x${f.widthMm}x${f.lengthMm} mm | 📸 ${f.imageUrls.length} rasm`,
         fit ? `🚗 Moslik: ${esc(fit.slice(0, 200))}` : "",
     ].filter(Boolean).join("\n");
-    const kb = cardKb(it.id).reply_markup;
-    const r = await tg<{ message_id: number }>("sendPhoto", { chat_id: chatId, photo: f.imageUrls[0], caption, parse_mode: "HTML", reply_markup: kb });
-    const sent = r.ok ? r : await say(chatId, caption, { reply_markup: kb });
-    if (sent.ok && sent.result) await prisma.uzumItem.update({ where: { id: it.id }, data: { previewMsgId: sent.result.message_id } });
+    // Har tovar admin(lar) tasdig'iga: yaratuvchiga Tasdiqlash/Tahrirlash, boshqalarga To'g'ri/Xato bor.
+    const members = await team();
+    const required = requiredApprovals(members.length);
+    await prisma.uzumItem.update({ where: { id: it.id }, data: { approvedBy: [] } });
+    const creator = String(chatId);
+    const author = await memberName(creator);
+    for (const target of [...new Set([creator, ...members])]) {
+        const mine = target === creator;
+        const text = (mine ? "" : `👤 <b>${esc(author)}</b> tayyorladi — tekshiring:\n\n`) + caption + `\n👥 Tasdiq kerak: ${required} ta admin`;
+        const kb = (mine ? cardKb(it.id) : reviewKb(it.id)).reply_markup;
+        const r = await tg<{ message_id: number }>("sendPhoto", { chat_id: target, photo: f.imageUrls[0], caption: text, parse_mode: "HTML", reply_markup: kb });
+        const sent = r.ok ? r : await say(target, text, { reply_markup: kb });
+        if (mine && sent.ok && sent.result) await prisma.uzumItem.update({ where: { id: it.id }, data: { previewMsgId: sent.result.message_id } });
+    }
+}
+
+async function team(): Promise<string[]> {
+    const db = await prisma.uzumBotUser.findMany({ select: { tgId: true } });
+    return teamIds(OWNER_ID, envAllowedIds(), db.map((d) => d.tgId));
+}
+
+async function memberName(id: string): Promise<string> {
+    if (isOwner(id)) return "Abduvoris";
+    const u = await prisma.uzumBotUser.findUnique({ where: { tgId: id } });
+    return u?.name ?? id;
 }
 
 async function headOk(url: string): Promise<boolean> {
@@ -339,6 +390,10 @@ async function buildAndSendClaimed(chatId: number, batchId: string): Promise<boo
     await prisma.uzumBatch.update({ where: { id: batchId }, data: { status: "DONE" } });
     await say(chatId, "🎉 Tayyor! Faylni Uzum kabinetida \"Fayldan yuklash\" orqali yuklang.", removeKb);
     await say(chatId, "Keyingi partiya uchun:", menuKb(false));
+    const author = await memberName(String(chatId));
+    for (const id of await team()) {
+        if (id !== String(chatId)) await say(id, `📦 ${esc(author)} partiyasi tayyor: ${all.length} ta tovar. Uzum fayli ${esc(author)}ga yuborildi.`);
+    }
     return true;
 }
 
@@ -352,6 +407,7 @@ async function handleCommand(chatId: number, cmdRaw: string, lists: TemplateList
             ? `📄 Joriy shablon: ${t.tpl.uploadedAt.toISOString().slice(0, 10)}, ${t.lists.categories.length} kategoriya.\nYangilash uchun yangi .xlsm faylni yuboring.`
             : NO_TEMPLATE);
     }
+    if (cmd === "/xato") return startXato(chatId);
     if (!lists) return void say(chatId, NO_TEMPLATE);
     const batch = await openBatch(chatId);
     if (cmd === "/yangi") {
@@ -372,6 +428,7 @@ async function handleCommand(chatId: number, cmdRaw: string, lists: TemplateList
     }
     if (cmd === "/qoldir") return void say(chatId, "👍 Davom etamiz.", batch?.status === "OPEN" ? batchKb() : {});
     if (!batch) return void say(chatId, "Ochiq partiya yo'q.", menuKb(owner));
+    if (cmd === "/nusxa") return copyFrom(chatId, batch, cmdRaw.split(/\s+/)[1]?.trim() ?? "");
     if (cmd === "/keyingi") {
         if (batch.status !== "OPEN") return void say(chatId, "⏳ Partiya ko'rib chiqilmoqda.");
         const cur = await currentItem(batch.id);
@@ -403,6 +460,127 @@ async function handleCommand(chatId: number, cmdRaw: string, lists: TemplateList
         return advance(chatId, batch.id);
     }
     return void say(chatId, HELP, menuKb(owner));
+}
+
+
+// ── /nusxa ──
+async function copyFrom(chatId: number, batch: UzumBatch, art: string) {
+    if (batch.status !== "OPEN") return void say(chatId, "⏳ Partiya ko'rib chiqilmoqda. /nusxa yangi tovar kiritilayotganda ishlaydi.");
+    if (!art) return void say(chatId, "📋 Qaysi tovardan? Masalan: <code>/nusxa 84847749</code>");
+    const src = await prisma.uzumItem.findFirst({ where: { status: "APPROVED", fields: { path: ["article"], equals: art } }, orderBy: { updatedAt: "desc" } });
+    if (!src) return void say(chatId, `⚠️ ${code(art)} artikulli tasdiqlangan tovar topilmadi.`);
+    const cur = await currentItem(batch.id);
+    const copied = copyFieldsFrom(fieldsOf(src));
+    await prisma.uzumItem.update({ where: { id: cur.id }, data: { fields: { ...copied, ...fieldsOf(cur) } as Prisma.InputJsonValue, copyOf: art } });
+    return void say(chatId, [
+        `📋 ${code(art)} dan nusxa olindi (${cur.order}-tovar): nom, tavsif, brend, mamlakat, kategoriya, MXIK, og'irlik, o'lcham.`,
+        "Endi YANGI artikul, narx va rasmlarni yuboring. Nomdagi eski artikul avtomatik yangisiga almashadi.",
+    ].join("\n"), batchKb());
+}
+
+// ── Ovozli xabar ──
+async function voiceText(chatId: number, m: TgMsg): Promise<string | null> {
+    const v = m.voice ?? m.audio!;
+    if ((v.file_size ?? 0) > MAX_VOICE_BYTES || v.duration > 300) { await say(chatId, "⚠️ Ovozli xabar 5 daqiqadan oshmasin."); return null; }
+    const buf = await downloadFile(v.file_id);
+    if (!buf) { await say(chatId, "⚠️ Ovozli xabarni yuklab bo'lmadi."); return null; }
+    const t = await transcribeVoice(buf, v.mime_type ?? "audio/ogg");
+    if (!t) { await say(chatId, "⚠️ Ovozni tushunib bo'lmadi. Qaytadan ayting yoki matn bilan yozing."); return null; }
+    await say(chatId, `🎙 Eshitdim: <i>${esc(t)}</i>`);
+    return t;
+}
+
+// ── ❌ Xato bor izohi ──
+async function forwardFeedback(chatId: number, fromId: number, itemId: string, text: string) {
+    await prisma.uzumAwait.deleteMany({ where: { chatId: String(chatId) } });
+    const it = await prisma.uzumItem.findUnique({ where: { id: itemId }, include: { batch: true } });
+    if (!it || !["OPEN", "REVIEW"].includes(it.batch.status)) return void say(chatId, "⌛ Bu tovar endi ko'rib chiqilmayapti.");
+    await say(Number(it.batch.chatId), `❌ <b>${esc(await memberName(String(fromId)))}</b> izohi — <b>${esc(itemLabel(it))}</b>:\n<i>${esc(text.slice(0, 1500))}</i>\n\n${EDIT_HINT}`);
+    return void say(chatId, "📨 Yuborildi. Tuzatilgach karta sizga qayta keladi.");
+}
+
+// ── /xato: Uzum yuklash xatosi ──
+async function startXato(chatId: number) {
+    const b = await prisma.uzumBatch.findFirst({ where: { chatId: String(chatId), status: "DONE" }, orderBy: { updatedAt: "desc" } });
+    if (!b) return void say(chatId, "ℹ️ Hali Uzum fayli chiqarilmagan. Avval partiyani tugating.");
+    await prisma.uzumAwait.upsert({ where: { chatId: String(chatId) }, create: { chatId: String(chatId), kind: "xato", ref: b.id }, update: { kind: "xato", ref: b.id } });
+    return void say(chatId, [
+        `🛠 Oxirgi fayl (${stampTashkent(b.updatedAt)}) bo'yicha Uzum xatosini yuboring:`,
+        "📸 skrinshot (oddiy rasm ham bo'ladi), 📝 xato matni, 🎙 ovoz yoki 📄 Uzum bergan fayl.",
+        "Bekor qilish: /start",
+    ].join("\n"));
+}
+
+async function sheetText(buf: Buffer): Promise<string> {
+    const zip = await JSZip.loadAsync(buf);
+    const wb = (await zip.file("xl/workbook.xml")?.async("string")) ?? "";
+    const names = [...wb.matchAll(/<sheet [^>]*name="([^"]+)"/g)].map((x) => x[1].replace(/&amp;/g, "&"));
+    const parts: string[] = [];
+    for (const n of names.slice(0, 5)) {
+        try {
+            const rows = await readSheet(zip, n);
+            const lines = rows.map((r) => (r ?? []).map((v) => (v ?? "").trim()).filter(Boolean).join(" | ")).filter(Boolean);
+            if (lines.length) parts.push(`[${n}]\n${lines.slice(0, 200).join("\n")}`);
+        } catch { /* o'qilmagan varaq */ }
+    }
+    return parts.join("\n\n").slice(0, 12000);
+}
+
+async function handleXato(chatId: number, batchId: string, m: TgMsg, spoken?: string) {
+    let errorText = spoken ?? m.text ?? m.caption ?? "";
+    let image: { mime_type: string; data: string } | undefined;
+    const toImage = async (b: Buffer) => ({ mime_type: "image/jpeg", data: (await sharp(b).resize(1600, 1600, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer()).toString("base64") });
+    if (m.photo?.length) {
+        const ph = m.photo[m.photo.length - 1] as { file_id: string };
+        const b = await downloadFile(ph.file_id);
+        if (b) image = await toImage(b);
+    } else if (m.document) {
+        const name = m.document.file_name ?? "";
+        const b = await downloadFile(m.document.file_id);
+        if (!b) return void say(chatId, "⚠️ Faylni yuklab bo'lmadi (20 MB dan katta bo'lmasin).");
+        if ((m.document.mime_type ?? "").startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(name)) image = await toImage(b);
+        else if (/\.(xlsx|xlsm)$/i.test(name)) errorText += `\n${await sheetText(b).catch(() => "")}`;
+        else if (/\.(csv|txt)$/i.test(name)) errorText += `\n${b.toString("utf8").slice(0, 12000)}`;
+        else return void say(chatId, "⚠️ Bu faylni o'qiy olmayman. Skrinshot, matn yoki .xlsx yuboring.");
+    }
+    if (!errorText.trim() && !image) return void say(chatId, "🛠 Xato skrinshoti, matni yoki faylini yuboring.");
+    const tpl = await activeTemplate();
+    if (!tpl) return void say(chatId, NO_TEMPLATE);
+    if (await openBatch(chatId)) return void say(chatId, "⚠️ Avval ochiq partiyani tugating yoki bekor qiling, keyin /xato.");
+    await say(chatId, "🔎 Uzum xatosini tahlil qilyapman...");
+    const items = await prisma.uzumItem.findMany({ where: { batchId }, orderBy: { order: "asc" } });
+    const label = (i: UzumItem) => fieldsOf(i).article ?? `#${i.order}`;
+    const res = await aiAnalyzeUzumError({
+        errorText, image,
+        items: items.map((i) => { const f = fieldsOf(i); return { article: label(i), summary: `${f.nameUz ?? ""} | SKU ${f.brand && f.article ? skuCode(f.brand, f.article, f.skuSuffix) : "-"} | MXIK ${f.mxik ?? "-"} | ${f.price ?? "-"} so'm` }; }),
+    });
+    await prisma.uzumAwait.deleteMany({ where: { chatId: String(chatId) } });
+    if (res.explanation) await say(chatId, `📋 <b>Uzum nima dedi:</b>\n${esc(res.explanation)}`);
+    if (!res.fixes.length && !res.ask.length) {
+        return void say(chatId, "ℹ️ Avtomatik tuzatadigan narsa topilmadi. Xatoni aniqroq skrinshot bilan qayta yuboring (/xato) yoki tovarni /yangi bilan qayta kiriting.", menuKb(false));
+    }
+    // Faqat xato bo'lgan tovarlar YANGI partiyaga ko'chadi — Uzum qabul qilganlari qayta yuklanmaydi.
+    const nb = await prisma.uzumBatch.create({ data: { chatId: String(chatId), status: "REVIEW" } });
+    const arts = [...new Set([...res.fixes, ...res.ask].map((x) => x.article))];
+    let applied = 0;
+    const warn: string[] = [];
+    for (const [k, art] of arts.entries()) {
+        const src = items.find((i) => label(i) === art);
+        if (!src) continue;
+        let f: Partial<UzumFields> = { ...fieldsOf(src) };
+        for (const fix of res.fixes.filter((x) => x.article === art)) {
+            const r = applyAnswer(f, fix.field, fix.value, tpl.lists);
+            if (r.error) { delete f[fix.field]; warn.push(`${art} ${fix.field}: ${r.error}`); } else { f = r.fields; applied++; }
+        }
+        for (const a of res.ask.filter((x) => x.article === art)) delete f[a.field];
+        await prisma.uzumItem.create({ data: { batchId: nb.id, order: k + 1, notes: src.notes, imageIds: src.imageIds, fileUniqueIds: src.fileUniqueIds, fields: f as Prisma.InputJsonValue, status: "NEED_INFO" } });
+    }
+    await say(chatId, [
+        `🔧 ${arts.length} ta tovar qayta ishlanadi: ${applied} ta tuzatish kiritildi${res.ask.length ? `, ${res.ask.length} ta savol bor` : ""}.`,
+        ...warn.map((w) => `⚠️ ${esc(w)}`),
+        "Tuzatilgan tovarlar yangi faylga chiqadi — ikkala admin qayta tasdiqlaydi.",
+    ].join("\n"));
+    return advance(chatId, nb.id);
 }
 
 // ── Ruxsat ──
@@ -466,8 +644,11 @@ async function handleCallback(cq: TgCallback) {
     const [kind, id, arg] = (cq.data ?? "").split(":");
     if (!id) return void answer();
     const it = await prisma.uzumItem.findUnique({ where: { id }, include: { batch: true } });
-    if (!it || it.batch.chatId !== String(chatId) || !["OPEN", "REVIEW"].includes(it.batch.status)) return void answer("⌛ Eskirgan tugma.");
+    if (!it || !["OPEN", "REVIEW"].includes(it.batch.status)) return void answer("⌛ Eskirgan tugma.");
+    const creatorChat = Number(it.batch.chatId);
+    const uid = String(cq.from.id);
     if (kind === "n") {
+        if (it.batch.chatId !== String(chatId)) return void answer("⌛ Eskirgan tugma.");
         await answer();
         if (arg === "n") {
             const prev = await prisma.uzumItem.findFirst({ where: { batchId: it.batchId, order: { lt: it.order } }, orderBy: { order: "desc" } });
@@ -484,16 +665,35 @@ async function handleCallback(cq: TgCallback) {
         return void say(chatId, `🆕 ${it.order}-tovar boshlandi. Rasmlarini Fayl qilib yuboring.`, batchKb());
     }
     if (kind === "ok") {
-        // CAS: ikki marta bosish ikkinchi tovarni o'tkazib yubormasin.
+        if (it.status !== "READY") return void answer("Bu karta allaqachon ko'rib chiqilgan.");
+        const required = requiredApprovals((await team()).length);
+        // Atomik: bir admin bir marta; parallel bosishlar bir-birini yo'qotmaydi.
+        const n = await prisma.$executeRaw`UPDATE "UzumItem" SET "approvedBy" = array_append("approvedBy", ${uid}), "updatedAt" = NOW()
+            WHERE "id" = ${it.id} AND "status" = 'READY' AND NOT (${uid} = ANY("approvedBy"))`;
+        const fresh = await prisma.uzumItem.findUnique({ where: { id: it.id } });
+        if (!fresh) return void answer("⌛ Eskirgan tugma.");
+        if (!n) return void answer(fresh.approvedBy.includes(uid) ? "Siz allaqachon tasdiqlagansiz." : "Bu karta allaqachon ko'rib chiqilgan.");
+        const st = approvalStep(fresh.approvedBy.filter((x) => x !== uid), uid, required);
+        const who = await memberName(uid);
+        if (!st.done) {
+            await answer(`✅ Qabul qilindi. Yana ${st.remaining} admin tasdig'i kerak.`);
+            if (Number(uid) !== creatorChat) await say(creatorChat, `✅ ${esc(who)} tasdiqladi: <b>${esc(itemLabel(it))}</b> (${fresh.approvedBy.length}/${required})`);
+            return;
+        }
         const r = await prisma.uzumItem.updateMany({ where: { id: it.id, status: "READY" }, data: { status: "APPROVED", pendingField: null } });
         if (!r.count) return void answer("Bu karta allaqachon ko'rib chiqilgan.");
         await answer("✅ Tasdiqlandi");
-        return advance(chatId, it.batchId);
+        if (Number(uid) !== creatorChat) await say(creatorChat, `✅ ${esc(who)} tasdiqladi: <b>${esc(itemLabel(it))}</b> — ikkala admin tasdiqladi.`);
+        return advance(creatorChat, it.batchId);
     }
     if (kind === "ed") {
         await answer();
-        await prisma.uzumItem.update({ where: { id: it.id }, data: { status: "NEED_INFO", pendingField: EDIT_FIELD } });
-        return void say(chatId, `✏️ <b>${esc(itemLabel(it))}</b>\n${EDIT_HINT}`);
+        await prisma.uzumItem.update({ where: { id: it.id }, data: { status: "NEED_INFO", pendingField: EDIT_FIELD, approvedBy: [] } });
+        if (Number(uid) === creatorChat) return void say(chatId, `✏️ <b>${esc(itemLabel(it))}</b>\n${EDIT_HINT}`);
+        // Boshqa admin xato topdi: sababini so'raymiz, yaratuvchiga xabar beramiz.
+        await prisma.uzumAwait.upsert({ where: { chatId: String(chatId) }, create: { chatId: String(chatId), kind: "feedback", ref: it.id }, update: { kind: "feedback", ref: it.id } });
+        await say(chatId, `✍️ <b>${esc(itemLabel(it))}</b>: nima noto'g'ri? Matn yoki ovozli xabar bilan yozing.`);
+        return void say(creatorChat, `❌ ${esc(await memberName(uid))} <b>${esc(itemLabel(it))}</b> da xato topdi. Izohini yuborishi bilan shu yerga keladi.`);
     }
     return void answer();
 }
@@ -528,12 +728,31 @@ async function route(u: TgUpdate): Promise<void> {
         return;
     }
     const owner = isOwner(m.from.id);
+    // Telegram transkripsiyasi yangi alifboda bo'lishi mumkin — hozirgi lotinga (bepul).
+    if (m.text) m.text = normalizeUzLatin(m.text);
+    if (m.caption) m.caption = normalizeUzLatin(m.caption);
     if (m.text?.trim().startsWith("/")) {
         const ac = parseAccessCommand(m.text);
         if (ac) return handleAccess(chatId, m.from.id, ac);
         if (/^\/start(@\w+)?$/i.test(m.text.trim())) await setMenu(m.from.id); // menyu shu odamga mos
     }
     const kind = classifyMessage(m);
+    if (kind === "command") {
+        await prisma.uzumAwait.deleteMany({ where: { chatId: String(chatId) } }); // har qanday buyruq kutishni bekor qiladi
+    } else {
+        const aw = await prisma.uzumAwait.findUnique({ where: { chatId: String(chatId) } });
+        if (aw?.kind === "xato") {
+            const spoken = kind === "voice" ? await voiceText(chatId, m) : undefined;
+            if (kind === "voice" && !spoken) return;
+            return handleXato(chatId, aw.ref, m, spoken ?? undefined);
+        }
+        if (aw?.kind === "feedback") {
+            const t = kind === "voice" ? await voiceText(chatId, m) : kind === "text" ? m.text! : null;
+            if (kind === "voice" && !t) return;
+            if (!t) return void say(chatId, "✍️ Xatoni matn yoki ovozli xabar bilan yozing.");
+            return forwardFeedback(chatId, m.from.id, aw.ref, t);
+        }
+    }
     if (kind === "template_file") return saveTemplate(chatId, m.document!.file_id);
     const tpl = await activeTemplate();
     if (kind === "command") {
@@ -545,5 +764,9 @@ async function route(u: TgUpdate): Promise<void> {
     if (kind === "photo_compressed") return void say(chatId, "⚠️ Bu rasm siqilgan. Uni Fayl qilib yuboring (skrepka > Fayl).");
     if (kind === "image_file") return handleImage(chatId, m);
     if (kind === "text") return handleText(chatId, m.text!, tpl.lists);
+    if (kind === "voice") {
+        const t = await voiceText(chatId, m);
+        return t ? handleText(chatId, t, tpl.lists) : undefined;
+    }
     return void say(chatId, "🤔 Bu turdagi xabarni tushunmayman. Rasmni Fayl qilib, ma'lumotni matn qilib yuboring. /start");
 }

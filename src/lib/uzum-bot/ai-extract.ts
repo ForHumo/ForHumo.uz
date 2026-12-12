@@ -1,7 +1,7 @@
 // Bitta tovar uchun BITTA Gemini chaqiruvi: founder qatorlaridan Uzum maydonlari (nom/tavsif RU+UZ,
 // kategoriya, brend, mamlakat...). Natija qattiq tozalanadi: ro'yxatda yo'q brend/mamlakat/kategoriya
 // qaytarilmaydi (bot keyin so'raydi), raqamlar faqat haqiqiy musbat son bo'lsa olinadi.
-import { aiJSON } from "@/lib/ai";
+import { aiJSON, aiVisionInline } from "@/lib/ai";
 import { BRAND_ALIASES, COUNTRY_ALIASES, normalizeToList } from "./extract";
 import type { UzumFields } from "./fields";
 import type { UzumCategory } from "./template-lists";
@@ -14,6 +14,7 @@ Faqat JSON qaytar. Qoidalar:
 - descRu/descUz: 2-4 gap, faktlar notes'dan. "Original/Оригинал" so'zi faqat notes'da original deyilgan bo'lsa.
 - shortRu/shortUz: 1 qisqa gap (80 belgigacha).
 - brand va country: notes'da qanday yozilgan bo'lsa shunday.
+- Rasmlar berilgan bo'lsa: qutidagi yorliq/stikerdan artikul (OEM/Part No), brend, mamlakat ("Made in ..." / "Сделано в"), tovar nomini o'qi. Notes bilan zid bo'lsa notes ustun. Rasmda o'qib bo'lmasa yozma.
 - Raqamlar (price, oldPrice, weightG gramm, heightMm/widthMm/lengthMm mm) — butun son.
 Kalitlar: article, brand, model, country, categoryId, nameRu, nameUz, descRu, descUz, shortRu, shortUz, mxik, price, oldPrice, weightG, heightMm, widthMm, lengthMm.`;
 
@@ -27,6 +28,8 @@ export type AiExtractInput = {
     categories: UzumCategory[];
     brands: string[];
     countries?: string[];
+    /** Kichraytirilgan tovar rasmlari (yorliqni o'qish uchun) — bo'lsa bitta vision chaqiruvi. */
+    images?: { mime_type: string; data: string }[];
 };
 
 export async function aiExtractItem(input: AiExtractInput): Promise<Partial<UzumFields>> {
@@ -45,7 +48,12 @@ export async function aiExtractItem(input: AiExtractInput): Promise<Partial<Uzum
 
     let raw: Record<string, unknown> | null = null;
     try {
-        raw = await aiJSON<Record<string, unknown>>(prompt, { temperature: 0.2 });
+        if (input.images?.length) {
+            const txt = await aiVisionInline(prompt, input.images, { json: true, temperature: 0.2 });
+            raw = parseJsonLoose(txt);
+        } else {
+            raw = await aiJSON<Record<string, unknown>>(prompt, { temperature: 0.2 });
+        }
     } catch {
         return {};
     }
@@ -78,4 +86,15 @@ export async function aiExtractItem(input: AiExtractInput): Promise<Partial<Uzum
         if ("exact" in r) out.country = r.exact;
     }
     return out;
+}
+
+export function parseJsonLoose(txt: string): Record<string, unknown> | null {
+    const m = txt.match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    try {
+        const v = JSON.parse(m[0]);
+        return v && typeof v === "object" ? v : null;
+    } catch {
+        return null;
+    }
 }

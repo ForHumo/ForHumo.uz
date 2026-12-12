@@ -20,9 +20,12 @@ export function safeEqual(a: string | null, b: string): boolean {
 }
 
 /** Kodda/env'da ruxsatli (ega + UZUM_BOT_ALLOWED_IDS). DB a'zolari agent.ts canUse() da. */
+export function envAllowedIds(): string[] {
+    return (process.env.UZUM_BOT_ALLOWED_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
+}
+
 export function isStaticAllowed(userId: number): boolean {
-    const extra = (process.env.UZUM_BOT_ALLOWED_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
-    return [OWNER_ID, ...extra].includes(String(userId));
+    return [OWNER_ID, ...envAllowedIds()].includes(String(userId));
 }
 
 type TgResp<T = unknown> = { ok: boolean; result?: T; description?: string };

@@ -13,11 +13,15 @@ export type TgMsg = {
     photo?: unknown[];
     document?: TgDoc;
     media_group_id?: string;
+    voice?: { file_id: string; file_unique_id: string; duration: number; mime_type?: string; file_size?: number };
+    audio?: { file_id: string; file_unique_id: string; duration: number; mime_type?: string; file_size?: number };
+    reply_to_message?: { message_id: number };
 };
 
-export type MsgKind = "command" | "photo_compressed" | "image_file" | "template_file" | "text" | "other";
+export type MsgKind = "command" | "photo_compressed" | "image_file" | "template_file" | "text" | "voice" | "other";
 
 export function classifyMessage(m: TgMsg): MsgKind {
+    if (m.voice || m.audio) return "voice";
     if (m.photo?.length) return "photo_compressed";
     if (m.document) {
         const name = m.document.file_name ?? "";

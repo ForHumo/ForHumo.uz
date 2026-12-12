@@ -5161,13 +5161,14 @@ model UzumItem {
   status        String    @default("DRAFT")
   pendingField  String?
   previewMsgId  Int?
+  approvedBy    String[]  @default([]) // tasdiqlagan adminlar (Telegram id) — 2 ta kerak
+  copyOf        String?   // /nusxa manbai artikuli (nom/tavsifdagi eski artikul almashtiriladi)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
   @@index([batchId, order])
 }
 
-// SKU bo'yicha oldin kiritilgan barqaror maydonlar — qayta so'ramaslik uchun.
 // Telegram update_id dedup (qayta yuborilgan update ikki marta ishlanmasin). 2 kundan eskilari tozalanadi.
 model UzumUpdate {
   id        BigInt   @id
@@ -5182,6 +5183,15 @@ model UzumBotUser {
   createdAt DateTime @default(now())
 }
 
+// Bot keyingi matnni maxsus kutayotgan holat: "feedback" (❌ Xato bor sababi, ref=itemId) | "xato" (Uzum xatosi, ref=batchId).
+model UzumAwait {
+  chatId    String   @id
+  kind      String
+  ref       String
+  createdAt DateTime @default(now())
+}
+
+// SKU bo'yicha oldin kiritilgan barqaror maydonlar — qayta so'ramaslik uchun.
 model UzumSkuMemo {
   sku        String   @id
   mxik       String?

@@ -112,3 +112,14 @@ export function normalizeToList(value: string, list: string[], aliases: Record<s
         .map((c) => c.x);
     return { candidates: [...sub.sort((a, b) => a.length - b.length), ...scored].slice(0, 4) };
 }
+
+/** Telegram transkripsiyasi yangi alifboda keladi (ş ç ó ǵ ñ) — hozirgi lotinga (AI'siz, bepul). */
+const NEW_ALPHABET: [RegExp, string][] = [
+    [/Ş/g, "Sh"], [/ş/g, "sh"], [/Ç/g, "Ch"], [/ç/g, "ch"],
+    [/Ǵ/g, "G'"], [/ǵ/g, "g'"], [/Ğ/g, "G'"], [/ğ/g, "g'"],
+    [/Ó/g, "O'"], [/ó/g, "o'"], [/Ñ/g, "Ng"], [/ñ/g, "ng"],
+    [/([oOgG])[ʻʼ‘’`]/g, "$1'"], [/’/g, "'"],
+];
+export function normalizeUzLatin(text: string): string {
+    return NEW_ALPHABET.reduce((t, [re, to]) => t.replace(re, to), text);
+}

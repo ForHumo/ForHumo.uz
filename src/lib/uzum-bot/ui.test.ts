@@ -9,8 +9,8 @@ test("code wraps ids as HTML monospace and escapes", () => {
 });
 
 test("owner menu has members button; member menu does not", () => {
-    expect(datas(menuKb(true).reply_markup)).toEqual(["a:yangi", "a:shablon", "u:list"]);
-    expect(datas(menuKb(false).reply_markup)).toEqual(["a:yangi", "a:shablon"]);
+    expect(datas(menuKb(true).reply_markup)).toEqual(["a:yangi", "a:shablon", "a:xato", "u:list"]);
+    expect(datas(menuKb(false).reply_markup)).toEqual(["a:yangi", "a:shablon", "a:xato"]);
 });
 
 test("batch keyboard: next, finish, cancel", () => {

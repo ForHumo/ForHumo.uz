@@ -11,12 +11,15 @@ const b = (text: string, callback_data: string): Btn => ({ text, callback_data }
 export const code = (s: string | number) => `<code>${esc(String(s))}</code>`;
 
 export const menuKb = (owner: boolean): Kb =>
-    kb([[b("🆕 Yangi partiya", "a:yangi"), b("📄 Shablon", "a:shablon")], ...(owner ? [[b("👥 Ruxsatlar", "u:list")]] : [])]);
+    kb([[b("🆕 Yangi partiya", "a:yangi"), b("📄 Shablon", "a:shablon")], [b("🛠 Uzum xatosi", "a:xato"), ...(owner ? [b("👥 Ruxsatlar", "u:list")] : [])]]);
 
 export const batchKb = (): Kb =>
     kb([[b("➡️ Keyingi tovar", "a:keyingi"), b("✅ Tugatish", "a:tugadi")], [b("✖️ Bekor qilish", "a:bekor")]]);
 
 export const cardKb = (itemId: string): Kb => kb([[b("✅ Tasdiqlash", `ok:${itemId}`), b("✏️ Tahrirlash", `ed:${itemId}`)]]);
+
+/** Boshqa admin uchun karta: to'g'ri / xato bor. */
+export const reviewKb = (itemId: string): Kb => kb([[b("✅ To'g'ri", `ok:${itemId}`), b("❌ Xato bor", `ed:${itemId}`)]]);
 
 export const newItemKb = (itemId: string): Kb => kb([[b("🆕 Ha, yangi tovar", `n:${itemId}:y`), b("↩️ Yo'q, shu tovar", `n:${itemId}:n`)]]);
 
@@ -47,7 +50,7 @@ export function publicReply(userId: number): string {
     ].join("\n");
 }
 
-const ACTIONS = new Set(["yangi", "shablon", "keyingi", "tugadi", "bekor", "bekorok", "qoldir", "start"]);
+const ACTIONS = new Set(["xato", "yangi", "shablon", "keyingi", "tugadi", "bekor", "bekorok", "qoldir", "start"]);
 const USER_OPS = new Set(["list", "rm", "rmok"]);
 
 /** "a:<amal>" yoki "u:<list|rm|rmok>[:id]". Noma'lum → null. */
