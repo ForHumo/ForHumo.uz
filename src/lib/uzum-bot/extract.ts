@@ -6,7 +6,7 @@ const SEP = "[ .,\\u00a0]";
 /** "650 000 so'm" / "650.000" / "650k" / "650 ming" / "1.2 mln" → 650000; dollar → "usd"; topilmasa null. */
 export function parsePrice(text: string): number | null | "usd" {
     if (/\$|dollar|usd|доллар|у\.е\./i.test(text)) return "usd";
-    const m = text.match(new RegExp(`(\\d+(?:${SEP}\\d+)*)\\s*(k|ming|тыс\\w*|mln|million|млн)?(?![a-zа-я])`, "i"));
+    const m = text.match(new RegExp(`(\\d+(?:${SEP}\\d+)*)(?!\\d)(?:\\s*(k|ming|тыс\\w*|mln|million|млн)(?![a-zа-я]))?`, "i"));
     if (!m) return null;
     const raw = m[1].trim();
     const mult = m[2] ? (/^(mln|million|млн)/i.test(m[2]) ? 1_000_000 : 1000) : 1;
@@ -25,27 +25,39 @@ const num = (s: string) => Number(s.replace(",", "."));
 export function parseDims(text: string): { heightMm: number; widthMm: number; lengthMm: number } | null {
     const n = "(\\d+(?:[.,]\\d+)?)";
     const x = "\\s*[xх×*]\\s*";
-    const m = text.match(new RegExp(`${n}${x}${n}${x}${n}\\s*(mm|мм|sm|cm|см|m|м)?(?![a-zа-я])`, "i"));
+    const m = text.match(new RegExp(`${n}${x}${n}${x}${n}\\s*(mm|мм|миллиметр\\w*|millimetr\\w*|sm|cm|см|сантиметр\\w*|santimetr\\w*|m|м)?(?![a-zа-я])`, "i"));
     if (!m) return null;
     const unit = (m[4] ?? "mm").toLowerCase();
-    const k = ["sm", "cm", "см"].includes(unit) ? 10 : ["m", "м"].includes(unit) ? 1000 : 1;
+    const k = /^(sm|cm|см|сантиметр|santimetr)/.test(unit) ? 10 : ["m", "м"].includes(unit) ? 1000 : 1;
     const [h, w, l] = [m[1], m[2], m[3]].map((s) => Math.round(num(s) * k));
     return h > 0 && w > 0 && l > 0 ? { heightMm: h, widthMm: w, lengthMm: l } : null;
 }
 
 /** "1.2 kg" → 1200, "850 g" → 850 (grammda). */
 export function parseWeight(text: string): number | null {
-    const m = text.match(/(\d+(?:[.,]\d+)?)\s*(kg|кг|gr|гр|g|г)(?![a-zа-я])/i);
+    // "2015 г." — yil, og'irlik emas.
+    const m = text.match(/(\d+(?:[.,]\d+)?)\s*(kg|кг|gr|гр|g|г)(?![a-zа-я.])/i);
     if (!m) return null;
     const v = Math.round(num(m[1]) * (/^(kg|кг)$/i.test(m[2]) ? 1000 : 1));
     return v > 0 ? v : null;
 }
 
-/** Birinchi 6..20 belgili artikul tokeni (kamida 4 ta raqam). */
+const clean = (tok: string) => tok.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+const isArticleLike = (t: string) =>
+    t.length >= 6 && t.length <= 20 && /^[A-Za-z0-9-]+$/.test(t) && (t.match(/\d/g)?.length ?? 0) >= 4
+    && !/^\d{4}-\d{4}$/.test(t)          // yillar oralig'i (2015-2020)
+    && !/^\d{16,17}$/.test(t);            // MXIK kodi
+
+/** Artikul: avval "artikul: X" belgisi bilan, bo'lmasa birinchi mos token (yil, MXIK, narx emas). */
 export function parseArticle(text: string): string | null {
-    for (const tok of text.split(/[\s,;:()]+/)) {
-        const t = tok.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
-        if (t.length >= 6 && t.length <= 20 && /^[A-Za-z0-9-]+$/.test(t) && (t.match(/\d/g)?.length ?? 0) >= 4) return t;
+    const lab = text.match(/(?:artikul|артикул|article|art\.?)\s*[:#№-]?\s*([A-Za-z0-9][A-Za-z0-9-]{4,19})/i);
+    if (lab && isArticleLike(clean(lab[1]))) return clean(lab[1]);
+    const toks = text.split(/[\s,;:()]+/);
+    for (let i = 0; i < toks.length; i++) {
+        const t = clean(toks[i]);
+        if (!isArticleLike(t)) continue;
+        if (/^(so['‘’`ʻ]?m|sum|сум|uzs|ming|k|mln|млн)/i.test(toks[i + 1] ?? "") || /(so['‘’`ʻ]?m|sum|сум)$/i.test(toks[i])) continue;
+        return t;
     }
     return null;
 }

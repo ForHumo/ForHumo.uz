@@ -25,8 +25,9 @@ describe("fillTemplate", () => {
             expect(await h(zout), name).toBe(await h(zin));
         }
         const rows = await readSheet(zout, "Лист1"), before = await readSheet(zin, "Лист1");
-        expect(rows[1]).toEqual(before[1]);
-        expect(rows[2]).toEqual(before[2]);
+        // A..AD sarlavhalari o'zgarmaydi (AE..AK filtr sarlavhalari filtrsiz kategoriyada tozalanadi).
+        expect(rows[1].slice(0, 30)).toEqual(before[1].slice(0, 30));
+        expect(rows[2].slice(0, 30)).toEqual(before[2].slice(0, 30));
         expect(rows[3][0]).toBe("Колодки");
         expect(rows[3][2]).toBe("Kolodka");
         expect(rows[3][24]).toBe("650000");
@@ -85,5 +86,25 @@ describe("fillTemplate", () => {
     test("rejects 0 and 1001 rows", async () => {
         await expect(fillTemplate(fixtureBytes, { category: PADS, rows: [] })).rejects.toThrow();
         await expect(fillTemplate(fixtureBytes, { category: PADS, rows: Array(1001).fill({ A: "x" }) })).rejects.toThrow();
+    });
+});
+
+describe("fillTemplate review fixes", () => {
+    test("using a filled output as template does not keep old rows", async () => {
+        const first = await fillTemplate(fixtureBytes, { category: PADS, rows: [{ A: "old1" }, { A: "old2" }, { A: "old3" }] });
+        const second = await fillTemplate(first, { category: PADS, rows: [{ A: "new1" }] });
+        const rows = await readSheet(await JSZip.loadAsync(second), "Лист1");
+        expect(rows[3][0]).toBe("new1");
+        expect(rows[4]?.[0] ?? "").toBe("");
+        expect(rows[5]?.[0] ?? "").toBe("");
+    });
+    test("clears filter headers AE2:AK3 for a category without filters and extends dimension", async () => {
+        const rows = Array.from({ length: 900 }, () => ({ A: "x" }));
+        const out = await fillTemplate(fixtureBytes, { category: PADS, rows });
+        const zout = await JSZip.loadAsync(out);
+        const sheet = await readSheet(zout, "Лист1");
+        for (const r of [1, 2]) for (let c = 30; c <= 36; c++) expect(sheet[r]?.[c] ?? "").toBe("");
+        const xml = await zout.file("xl/worksheets/sheet1.xml")!.async("string");
+        expect(xml).toMatch(/<dimension ref="A1:AK903"\/>/);
     });
 });

@@ -61,6 +61,13 @@ function setCells(row: Row, values: [string, CellValue][]) {
     row.cells = cells;
 }
 
+function clearCells(row: Row, pick: (col: number) => boolean) {
+    row.cells = (row.cells ?? []).map((c) =>
+        pick(c.col) && /<v>|<is>/.test(c.xml)
+            ? { ...c, xml: `<c r="${c.xml.match(/r="([A-Z]+\d+)"/)![1]}"${c.style !== null ? ` s="${c.style}"` : ""}/>` }
+            : c);
+}
+
 function renderRow(row: Row): string {
     if (!row.cells) return row.xml;
     // spans — faqat optimallashtirish ishorasi; yangi kataklar chegaradan chiqishi mumkin, shuning uchun qayta hisoblanadi.
@@ -105,7 +112,21 @@ export async function fillTemplate(bytes: Uint8Array, opts: { category: UzumCate
         setCells(touch(FIRST_ROW + i), entries);
     });
 
+    // Shablon sifatida bot chiqargan fayl berilsa: eski tovar qatorlarini tozalash (uslub qoladi).
+    const lastRow = FIRST_ROW + rows.length - 1;
+    for (const row of byNum.values()) {
+        if (row.num > lastRow && /<v>|<is>/.test(row.xml)) clearCells(touch(row.num), () => true);
+    }
+    // Filtrsiz kategoriya: oldingi tanlovdan qolgan filtr sarlavhalarini (AE2:AK3) tozalash — makros ham shunday qiladi.
+    if (!category.hasFilters) {
+        const ae = colIndex("AE"), ak = colIndex("AK");
+        for (const n of [2, 3]) if (byNum.has(n)) clearCells(touch(n), (c) => c >= ae && c <= ak);
+    }
+
     const body = [...byNum.values()].sort((a, b) => a.num - b.num).map(renderRow).join("");
-    zip.file(path, xml.slice(0, start) + "<sheetData>" + body + xml.slice(end), { createFolders: false });
+    let head = xml.slice(0, start);
+    head = head.replace(/<dimension ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"\/>/, (_, c1, r1, c2, r2) =>
+        `<dimension ref="${c1}${r1}:${c2}${Math.max(Number(r2), lastRow)}"/>`);
+    zip.file(path, head + "<sheetData>" + body + xml.slice(end), { createFolders: false });
     return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }

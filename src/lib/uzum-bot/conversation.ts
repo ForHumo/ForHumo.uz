@@ -176,3 +176,25 @@ export function parseEditCommand(text: string): { field: keyof UzumFields; value
     const hit = EDIT_KEYS.find(([re]) => re.test(key));
     return hit ? { field: hit[1], value: m[2].trim() } : null;
 }
+
+/** Maydon manbalari ustuvorligi: SKU xotirasi < AI (joriy qatorlardan) < oldin javob berilgan < matndagi aniq raqamlar. */
+export function mergeExtracted(p: {
+    memo: Partial<UzumFields>; ai: Partial<UzumFields>; prev: Partial<UzumFields>; det: Partial<UzumFields>; imageUrls: string[];
+}): Partial<UzumFields> {
+    return { ...p.memo, ...p.ai, ...p.prev, ...p.det, imageUrls: p.imageUrls };
+}
+
+// Erkin tuzatishda AI faqat matn/kategoriya maydonlarini o'zgartira oladi; raqam, narx, MXIK, artikul,
+// brend, mamlakat faqat "maydon: qiymat" bilan o'zgaradi (AI ularni noto'g'ri qayta yozmasin).
+const FREE_EDIT_KEYS: (keyof UzumFields)[] = ["nameRu", "nameUz", "descRu", "descUz", "shortRu", "shortUz", "model", "categoryId"];
+
+export function mergeFreeEdit(f: Partial<UzumFields>, ai: Partial<UzumFields>): Partial<UzumFields> {
+    const out = { ...f };
+    for (const k of FREE_EDIT_KEYS) if (ai[k] !== undefined) (out as Record<string, unknown>)[k] = ai[k];
+    return out;
+}
+
+/** Лист1'da 4-satrdan pastda tovar ma'lumoti bormi (bot chiqargan fayl shablon emas). */
+export function hasDataRows(rows: string[][]): boolean {
+    return rows.slice(3).some((r) => (r ?? []).slice(0, 30).some((v) => (v ?? "").trim() !== ""));
+}

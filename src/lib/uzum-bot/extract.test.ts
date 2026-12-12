@@ -51,3 +51,13 @@ describe("normalizeToList", () => {
         expect(normalizeToList("gm", ["ACDelco"], BRAND_ALIASES)).toHaveProperty("candidates");
     });
 });
+
+describe("review fixes", () => {
+    test.each<[string, number]>([["650000сум", 650000], ["650000so'm", 650000], ["650000so‘m", 650000]])("unspaced currency %s", (t, v) => expect(parsePrice(t)).toBe(v));
+    test("article skips year range", () => expect(parseArticle("Tahoe 2015-2020 uchun 84847749")).toBe("84847749"));
+    test("article skips MXIK", () => expect(parseArticle("MXIK 08708001001000000 artikul 84847749")).toBe("84847749"));
+    test("article skips price before currency", () => expect(parseArticle("Narx 650000 so'm\n84847749")).toBe("84847749"));
+    test("labelled article wins", () => expect(parseArticle("123456789 kod, artikul: 58101-3SA26")).toBe("58101-3SA26"));
+    test("weight ignores year 'г.'", () => expect(parseWeight("Tahoe 2015 г. uchun")).toBeNull());
+    test("dims with long unit word", () => expect(parseDims("7x13x18 сантиметр")).toEqual({ heightMm: 70, widthMm: 130, lengthMm: 180 }));
+});

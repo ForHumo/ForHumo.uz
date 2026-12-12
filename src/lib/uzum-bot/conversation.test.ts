@@ -79,3 +79,21 @@ describe("parseEditCommand", () => {
     test("mamlakat", () => expect(parseEditCommand("mamlakat: Meksika")).toEqual({ field: "country", value: "Meksika" }));
     test("free text → null", () => expect(parseEditCommand("nomini qisqaroq qil")).toBeNull());
 });
+
+import { mergeExtracted, mergeFreeEdit, hasDataRows } from "./conversation";
+describe("merge rules", () => {
+    test("current notes (ai) beat memo; answered fields beat both; det beats all", () => {
+        const r = mergeExtracted({ memo: { country: "США", mxik: "1".repeat(17) }, ai: { country: "Мексика" }, prev: { price: 5 }, det: { weightG: 900 }, imageUrls: ["u"] });
+        expect(r).toMatchObject({ country: "Мексика", mxik: "1".repeat(17), price: 5, weightG: 900, imageUrls: ["u"] });
+    });
+    test("free edit only takes text/category fields from AI", () => {
+        const r = mergeFreeEdit({ ...GOOD }, { price: 50, nameRu: "Новое", article: "X1", categoryId: "16614" });
+        expect(r.price).toBe(650000);
+        expect(r.article).toBe("84847749");
+        expect(r.nameRu).toBe("Новое");
+    });
+    test("hasDataRows detects product rows from row 4", () => {
+        expect(hasDataRows([[], [], [], []])).toBe(false);
+        expect(hasDataRows([[], [], [], ["Колодки"]])).toBe(true);
+    });
+});
