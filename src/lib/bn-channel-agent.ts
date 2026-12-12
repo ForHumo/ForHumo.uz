@@ -29,6 +29,13 @@ export function webhookSecret(): string | null {
     return createHash("sha256").update(`bn-admin:${TOKEN}`).digest("hex").slice(0, 48);
 }
 
+// Video-passport endpoint maxfiy kaliti — bot tokenidan hosil qilinadi (alohida env YO'Q).
+// Montaj sessiyasidagi scripts/bn-push-reel.mjs AYNAN shu formula bilan hisoblaydi.
+export function passportSecret(): string | null {
+    if (!TOKEN) return null;
+    return createHash("sha256").update(`bn-passport:${TOKEN}`).digest("hex").slice(0, 48);
+}
+
 // ── Telegram API ──
 type TgResp<T = unknown> = { ok: boolean; result?: T; description?: string };
 export async function tg<T = unknown>(method: string, body: Record<string, unknown>): Promise<TgResp<T>> {
@@ -44,6 +51,20 @@ export async function tg<T = unknown>(method: string, body: Record<string, unkno
 }
 export async function say(chatId: number | string, text: string, extra: Record<string, unknown> = {}) {
     return tg("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+}
+// Multipart yuklash (bayt bilan — file_id olish uchun; JSON tg() faqat mavjud file_id'ni yuboradi).
+type TgFile = { buffer: Buffer; filename: string; contentType: string };
+async function tgUpload<T = unknown>(method: string, fields: Record<string, string | number | boolean | undefined>, files: Record<string, TgFile>): Promise<TgResp<T>> {
+    if (!TOKEN) return { ok: false, description: "no_token" };
+    try {
+        const form = new FormData();
+        for (const [k, v] of Object.entries(fields)) if (v !== undefined) form.append(k, String(v));
+        for (const [k, f] of Object.entries(files)) form.append(k, new Blob([new Uint8Array(f.buffer)], { type: f.contentType }), f.filename);
+        const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, { method: "POST", body: form });
+        return (await r.json().catch(() => ({ ok: false, description: "bad_json" }))) as TgResp<T>;
+    } catch (e) {
+        return { ok: false, description: String(e).slice(0, 200) };
+    }
 }
 
 // ── Ruxsat: FAQAT belgilangan ega(lar) ──
@@ -85,7 +106,7 @@ const PASSPORT_WINDOW_MS = 2 * 3600_000;   // pasport va video shu oraliqda bir-
 
 // ── Video pasport (montaj sessiyasi chiqaradigan .json, versiya 1) ──
 // Unda tekshirilgan transcript + facts bor → bot ovozni qayta eshitmaydi, narx/manzilni faqat facts'dan oladi.
-interface VideoPassport {
+export interface VideoPassport {
     version?: number; brand?: string; slug?: string; title?: string; date?: string;
     transcript?: string; facts?: unknown; hashtags?: string[];
     links?: { instagram?: string | null; youtube?: string | null; telegram?: string | null };
@@ -446,6 +467,27 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
             await draftAndPreview(post);
             return;
         }
+        // NEED_LINK yo'q, lekin yaqinda montajdan/videodan kelgan linksiz reel bo'lsa — linkni unga qo'shamiz.
+        if (inp.instagram || inp.youtube) {
+            const reel = await prisma.bnChannelPost.findFirst({
+                where: {
+                    adminChatId: String(chatId), kind: "REEL", status: { in: ["DRAFT", "QUEUED"] },
+                    createdAt: { gte: new Date(Date.now() - PASSPORT_WINDOW_MS) },
+                    OR: [{ link: null }, { youtubeLink: null }],
+                },
+                orderBy: { createdAt: "desc" },
+            });
+            if (reel) {
+                const updated = await prisma.bnChannelPost.update({
+                    where: { id: reel.id },
+                    data: { link: inp.instagram ?? reel.link, youtubeLink: inp.youtube ?? reel.youtubeLink },
+                });
+                const kb = updated.status === "QUEUED" ? queuedKeyboard(updated, "⏳ Navbatda") : previewKeyboard(updated);
+                if (updated.previewMsgId) await tg("editMessageReplyMarkup", { chat_id: chatId, message_id: updated.previewMsgId, reply_markup: kb });
+                const added = inp.instagram && inp.youtube ? "Instagram va YouTube" : inp.youtube ? "YouTube" : "Instagram";
+                return void say(chatId, `🔗 ${added} tugmasi postga qo'shildi.`);
+            }
+        }
         await say(chatId, inp.uzum
             ? "📸 Uzum posti uchun tovar <b>rasmini</b> ham yuboring: rasm + izohiga link, narx va qisqa ma'lumot."
             : "🎬 Reel posti uchun <b>videoning o'zini</b> yuboring, izohiga Instagram (va/yoki YouTube) linkini qo'shing.");
@@ -488,6 +530,61 @@ async function sendPreview(post: BnChannelPost) {
     const r = await sendMedia(post.adminChatId, post, previewKeyboard(post));
     if (r.ok && r.result) await prisma.bnChannelPost.update({ where: { id: post.id }, data: { previewMsgId: r.result.message_id } });
     else await say(post.adminChatId, `❌ Ko'rinishni yuborib bo'lmadi: ${sanitizeCaption(r.description || "")}`);
+}
+
+// ── Montaj → bot avtomatik (video-passport v2) ──
+// scripts/bn-push-reel.mjs videoni + muqovani blob'ga yuklab, /api/bn/video-passport ga uzatadi.
+// Bu funksiya: videoni Telegram'ga yuklaydi (file_id), reel qoralamasi yasaydi, matn yozadi
+// (faqat pasport faktlaridan — qayta transkripsiya YO'Q) va egaga ko'rinish + tugmalarni beradi.
+export async function ingestReelFromMontaj(opts: {
+    videoBuffer: Buffer; videoFilename?: string; coverBuffer?: Buffer | null; passport: VideoPassport;
+}): Promise<{ ok: boolean; postId?: string; error?: string }> {
+    if (!TOKEN) return { ok: false, error: "no_token" };
+    const adminChat = Number(BN_POSTER_IDS[0]);
+    if (!adminChat) return { ok: false, error: "no_admin" };
+
+    // Muqova → file_id (ko'rsatmay, darhol o'chiramiz — faqat file_id kerak)
+    let coverFileId: string | null = null;
+    if (opts.coverBuffer?.length) {
+        const pr = await tgUpload<{ message_id: number; photo?: { file_id: string }[] }>(
+            "sendPhoto", { chat_id: adminChat, disable_notification: true },
+            { photo: { buffer: opts.coverBuffer, filename: "cover.jpg", contentType: "image/jpeg" } },
+        );
+        if (pr.ok && pr.result?.photo?.length) {
+            coverFileId = pr.result.photo[pr.result.photo.length - 1].file_id;
+            await tg("deleteMessage", { chat_id: adminChat, message_id: pr.result.message_id });
+        }
+    }
+
+    // Video → file_id (bu xabar keyin ko'rinishga aylanadi)
+    const vr = await tgUpload<{ message_id: number; video?: { file_id: string } }>(
+        "sendVideo",
+        { chat_id: adminChat, caption: "⏳ Montajdan reel keldi — post matnini tayyorlayapman…", supports_streaming: "true", ...(coverFileId ? { cover: coverFileId } : {}) },
+        { video: { buffer: opts.videoBuffer, filename: opts.videoFilename || "reel.mp4", contentType: "video/mp4" } },
+    );
+    if (!vr.ok || !vr.result?.video) return { ok: false, error: (vr.description || "sendVideo_failed").slice(0, 200) };
+    const fileId = vr.result.video.file_id;
+    const previewMsgId = vr.result.message_id;
+
+    const ig = opts.passport.links?.instagram || null;
+    const yt = opts.passport.links?.youtube || null;
+    const post = await prisma.bnChannelPost.create({
+        data: {
+            kind: "REEL", mediaType: "video", fileId, coverFileId, link: ig, youtubeLink: yt,
+            note: passportNote(opts.passport), adminChatId: String(adminChat), status: "DRAFT", previewMsgId,
+        },
+    });
+
+    const caption = await generateCaption(post);
+    const updated = await prisma.bnChannelPost.update({ where: { id: post.id }, data: { caption, status: "DRAFT" } });
+
+    // Video xabarini matn + tugmalar bilan yangilaymiz (yangi xabar yubormaymiz — dublikat bo'lmasin)
+    let er = await tg("editMessageCaption", { chat_id: adminChat, message_id: previewMsgId, caption, parse_mode: "HTML", reply_markup: previewKeyboard(updated) });
+    if (!er.ok && /parse|entit/i.test(er.description || "")) {
+        er = await tg("editMessageCaption", { chat_id: adminChat, message_id: previewMsgId, caption: plain(caption), reply_markup: previewKeyboard(updated) });
+    }
+    await say(adminChat, "🎬 <b>Montajdan yangi reel keldi</b>, post matni tayyor (yuqoridagi ko'rinish).\n\n🔗 Instagram yoki YouTube link bo'lsa — shu yerga yuboring (tugma qo'shiladi).\n✅ <b>Navbatga</b> — keyingi bo'sh vaqtda chiqadi.\n⚡ <b>Hozir chiqarish</b> — darhol kanalga.");
+    return { ok: true, postId: post.id };
 }
 
 async function sendQueue(chatId: number) {
