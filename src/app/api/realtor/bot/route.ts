@@ -5,7 +5,7 @@
 import { NextResponse, after } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { tg, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleBotCallback, handleSubscriberMessage, handleSubscriberCallback, resolveRole, handleAdminCommand, agentLang, applyCommandMenus, applyDefaultClientMenus, realtorChatIds, langKeyboard, type Role } from "@/lib/realtor-bot";
+import { tg, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleBotCallback, handleSubscriberMessage, handleSubscriberCallback, resolveRole, handleAdminCommand, agentLang, applyCommandMenus, applyDefaultClientMenus, realtorChatIds, langKeyboard, mgrStart, handleMgrText, mgrNewBtnKb, type Role } from "@/lib/realtor-bot";
 import { type Lang, t, realtorManual } from "@/lib/realtor-i18n";
 import { prelimCandidates, findMatches } from "@/lib/realtor-match";
 import { enrichMany, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
@@ -58,6 +58,10 @@ export async function POST(req: Request) {
 async function handle(msg: TgMsg, chatId: number, role: Role = "realtor") {
     const fromId = msg.from?.id ?? chatId;
     const lang: Lang = await agentLang(fromId, msg.from?.language_code);
+
+    // Mijoz menejeri "yangi mijoz" oqimida matn (ism/telefon) kutilyaptimi — ustun ushlaydi.
+    const mtext = (msg.text || "").trim();
+    if (mtext && await handleMgrText(chatId, lang, mtext, msg.from?.first_name || null)) return;
 
     // Admin buyruqlari (faqat admin) — rieltor qo'shish/chiqarish/ro'yxat
     if (role === "admin" && (msg.text || "").trim().startsWith("/rieltor")) {
@@ -115,9 +119,14 @@ async function handle(msg: TgMsg, chatId: number, role: Role = "realtor") {
     if (text === "/til") { await tgSend(chatId, t(lang, "lang.ask"), langKeyboard()); return; }
     if (text === "/start" || text === "/help") {
         await applyCommandMenus(chatId, role, lang);
-        await sendMessage(chatId, t(lang, "r.welcome") + (role === "admin" ? t(lang, "r.admin.extra") : ""));
+        await tg("sendMessage", {
+            chat_id: chatId, parse_mode: "HTML", disable_web_page_preview: true,
+            text: t(lang, "r.welcome") + (role === "admin" ? t(lang, "r.admin.extra") : ""),
+            reply_markup: mgrNewBtnKb(lang),
+        });
         return;
     }
+    if (text === "/yangi_mijoz" || text === "/yangimijoz" || text === "/mijoz") { await mgrStart(chatId, lang); return; }
     if (role === "admin" && text === "/sozlash") {
         await applyDefaultClientMenus();
         await applyCommandMenus(chatId, role, lang);

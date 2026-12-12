@@ -83,6 +83,7 @@ function realtorCmds(lang: Lang): Cmd[] {
     return [
         { command: "start", description: t(lang, "cmd.start") },
         { command: "til", description: t(lang, "cmd.til") },
+        { command: "yangi_mijoz", description: t(lang, "cmd.yangi_mijoz") },
         { command: "report", description: t(lang, "cmd.report") },
         { command: "bitimlar", description: t(lang, "cmd.bitimlar") },
         { command: "yangilash", description: t(lang, "cmd.yangilash") },
@@ -891,6 +892,8 @@ export async function handleBotCallback(cq: TgCallbackQuery): Promise<void> {
         await applyCommandMenus(cq.from.id, "realtor", lang);
         return;
     }
+    if (data.startsWith("mi:")) return handleMgrCallback(cq);
+    if (data.startsWith("ml:")) return handleFindHouses(cq);
     if (data.startsWith("ld:")) return handleLeadCallback(cq);
     if (data.startsWith("bs:")) return handleBuyerSend(cq);
     if (data.startsWith("dm")) return handleDraftCallback(cq);
@@ -1287,6 +1290,272 @@ export async function handleSubscriberCallback(cq: TgCallbackQuery): Promise<voi
         return;
     }
     await ack();
+}
+
+// ══════════════════════════════════════════════════════════════════
+// MIJOZ MENEJERI → BITIM RIELTORI (jamoa oqimi, 2026-12)
+// Mijoz menejeri /yangi_mijoz (yoki "➕ Yangi mijoz" tugmasi) bilan mijoz talabini
+// RANGLI inline tugmalar orqali kiritadi; bot yetmagan ma'lumotni (ism/telefon) so'raydi.
+// Tugagach RealtorBuyer yaratiladi, mos uylar sanaladi va to'liq mijoz kartasi
+// BITIM RIELTORIGA yuboriladi ("🔍 Mos uylarni ko'rish" tugmasi bilan).
+// Sessiya RealtorIntake (role="mgr", data=JSON) da — chat bo'yicha bitta.
+// ══════════════════════════════════════════════════════════════════
+
+// Bitim rieltorlari (yo'naltirish manzili): env REALTOR_DEALER_IDS="111,222".
+// Bo'sh bo'lsa — barcha rieltor/admin (fallback; kalit qo'yilgach aniq ularga boradi).
+export async function dealerChatIds(): Promise<string[]> {
+    const ids = (process.env.REALTOR_DEALER_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
+    return ids.length ? ids : await realtorChatIds();
+}
+
+type MgrStep = "typ" | "deal" | "cur" | "dist" | "bud" | "room" | "name" | "phone";
+type MgrData = {
+    step: MgrStep;
+    propertyType?: string | null;
+    dealType?: "SALE" | "RENT";
+    currency?: "so'm" | "y.e";
+    district?: string | null;
+    budgetMin?: number | null;
+    budgetMax?: number | null;
+    rooms?: number | null;
+    clientName?: string | null;
+    clientPhone?: string | null;
+};
+
+// ── Rangli inline klaviaturalar (mi: prefiks) ──
+export function mgrNewBtnKb(lang: Lang): Kb {
+    return kb([[{ text: "➕ " + t(lang, "mgr.new.btn"), callback_data: "mi:new" }]]);
+}
+function miTypeKb(lang: Lang): Kb {
+    const rows = SUB_TYPE_KEYS.map((k) => [{ text: t(lang, "t." + k), callback_data: `mi:typ:${k}` }]);
+    rows.push([{ text: "⚪️ " + t(lang, "any"), callback_data: "mi:typ:any" }]);
+    return kb(rows);
+}
+function miDealKb(lang: Lang): Kb {
+    return kb([[
+        { text: "🟢 " + t(lang, "mgr.buy"), callback_data: "mi:deal:SALE" },
+        { text: "🟠 " + t(lang, "mgr.rent"), callback_data: "mi:deal:RENT" },
+    ]]);
+}
+function miCurKb(lang: Lang): Kb {
+    return kb([[
+        { text: "💵 " + t(lang, "cur.som"), callback_data: "mi:cur:som" },
+        { text: "💲 " + t(lang, "cur.ye"), callback_data: "mi:cur:ye" },
+    ]]);
+}
+function miDistrictKb(lang: Lang): Kb {
+    const rows: { text: string; callback_data: string }[][] = [];
+    for (let i = 0; i < DISTRICTS.length; i += 2) {
+        rows.push(DISTRICTS.slice(i, i + 2).map((d, j) => ({ text: "📍 " + d, callback_data: `mi:dist:${i + j}` })));
+    }
+    rows.push([{ text: "⚪️ " + t(lang, "any"), callback_data: "mi:dist:any" }]);
+    return kb(rows);
+}
+function miBudgetKb(lang: Lang, currency: string, deal: string): Kb {
+    const cur = currency === "y.e" ? "y.e" : "so'm";
+    const list = BUDGET_RANGES[`${cur}:${deal}`] || BUDGET_RANGES["so'm:SALE"];
+    const rows = list.map((r, i) => [{ text: "💰 " + budgetLabel(lang, cur, r[0], r[1]), callback_data: `mi:bud:${i}` }]);
+    rows.push([{ text: "⚪️ " + t(lang, "any"), callback_data: "mi:bud:any" }]);
+    return kb(rows);
+}
+function miRoomsKb(lang: Lang): Kb {
+    return kb([
+        [
+            { text: "1️⃣", callback_data: "mi:room:1" }, { text: "2️⃣", callback_data: "mi:room:2" },
+            { text: "3️⃣", callback_data: "mi:room:3" }, { text: "4️⃣+", callback_data: "mi:room:4" },
+        ],
+        [{ text: "⚪️ " + t(lang, "any"), callback_data: "mi:room:any" }],
+    ]);
+}
+function miPhoneKb(lang: Lang): Kb {
+    return kb([[{ text: "⏭️ " + t(lang, "mgr.skip"), callback_data: "mi:phone:skip" }]]);
+}
+
+// ── Sessiya (RealtorIntake role="mgr") ──
+async function mgrGet(chatId: number | string): Promise<MgrData | null> {
+    const rec = await prisma.realtorIntake.findUnique({ where: { telegramChatId: String(chatId) } }).catch(() => null);
+    if (!rec || rec.role !== "mgr") return null;
+    return (rec.data as unknown as MgrData) || null;
+}
+async function mgrSet(chatId: number | string, lang: Lang, data: MgrData): Promise<void> {
+    await prisma.realtorIntake.upsert({
+        where: { telegramChatId: String(chatId) },
+        create: { telegramChatId: String(chatId), role: "mgr", data: data as unknown as Prisma.InputJsonValue, lang },
+        update: { role: "mgr", data: data as unknown as Prisma.InputJsonValue, lang },
+    });
+}
+async function mgrClear(chatId: number | string): Promise<void> {
+    await prisma.realtorIntake.deleteMany({ where: { telegramChatId: String(chatId), role: "mgr" } }).catch(() => { });
+}
+
+// Talab qisqa xulosasi (karta/edit uchun) — RealtorBuyer yoki MgrData bilan ishlaydi
+function mgrReqLine(lang: Lang, d: { propertyType?: string | null; district?: string | null; rooms?: number | null; budgetMin?: number | null; budgetMax?: number | null; currency?: string | null; dealType?: string | null }): string {
+    const cur = d.currency === "y.e" ? "y.e" : "so'm";
+    const parts: string[] = [];
+    parts.push(d.propertyType ? t(lang, "t." + d.propertyType) : t(lang, "any"));
+    if (d.district) parts.push("📍 " + esc(d.district));
+    if (d.rooms != null) parts.push(`${d.rooms}${d.rooms >= 4 ? "+" : ""} ${t(lang, "unit.room")}`);
+    if (d.budgetMin != null || d.budgetMax != null) parts.push("💰 " + budgetLabel(lang, cur, d.budgetMin ?? 0, d.budgetMax ?? 0));
+    parts.push(d.dealType === "RENT" ? `🔑 ${t(lang, "mgr.rent")}` : `🏷 ${t(lang, "mgr.buy")}`);
+    return parts.join(" · ");
+}
+
+// /yangi_mijoz yoki "➕ Yangi mijoz" — oqimni boshlaydi.
+export async function mgrStart(chatId: number | string, lang: Lang): Promise<void> {
+    await mgrSet(chatId, lang, { step: "typ" });
+    await tg("sendMessage", { chat_id: chatId, text: t(lang, "mgr.q.type"), parse_mode: "HTML", reply_markup: miTypeKb(lang) });
+}
+
+// mi:* tugma bosilishlari (menejer oqimi)
+async function handleMgrCallback(cq: TgCallbackQuery): Promise<void> {
+    const data = cq.data || "";
+    const lang = cq.from ? await agentLang(cq.from.id, cq.from.language_code) : "uz";
+    const chatId = cq.message?.chat.id;
+    const ack = (txt?: string) => tg("answerCallbackQuery", { callback_query_id: cq.id, ...(txt ? { text: txt } : {}) });
+    if (chatId == null) { await ack(); return; }
+
+    if (data === "mi:new") { await ack(); await mgrStart(chatId, lang); return; }
+
+    const d = await mgrGet(chatId);
+    if (!d) { await ack(t(lang, "mgr.expired")); return; }
+    const msgId = cq.message!.message_id;
+    const edit = (text: string, reply_markup: Kb) =>
+        tg("editMessageText", { chat_id: chatId, message_id: msgId, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup });
+
+    let m: RegExpMatchArray | null;
+    if ((m = data.match(/^mi:typ:(\w+)$/))) {
+        d.propertyType = m[1] === "any" ? null : m[1]; d.step = "deal";
+        await mgrSet(chatId, lang, d); await ack();
+        await edit(t(lang, "mgr.q.deal"), miDealKb(lang)); return;
+    }
+    if ((m = data.match(/^mi:deal:(SALE|RENT)$/))) {
+        d.dealType = m[1] as "SALE" | "RENT"; d.step = "cur";
+        await mgrSet(chatId, lang, d); await ack();
+        await edit(t(lang, "mgr.q.cur"), miCurKb(lang)); return;
+    }
+    if ((m = data.match(/^mi:cur:(som|ye)$/))) {
+        d.currency = m[1] === "ye" ? "y.e" : "so'm"; d.step = "dist";
+        await mgrSet(chatId, lang, d); await ack();
+        await edit(t(lang, "mgr.q.district"), miDistrictKb(lang)); return;
+    }
+    if ((m = data.match(/^mi:dist:(\d+|any)$/))) {
+        d.district = m[1] === "any" ? null : (DISTRICTS[parseInt(m[1], 10)] || null); d.step = "bud";
+        await mgrSet(chatId, lang, d); await ack();
+        await edit(t(lang, "mgr.q.budget"), miBudgetKb(lang, d.currency || "so'm", d.dealType || "SALE")); return;
+    }
+    if ((m = data.match(/^mi:bud:(\d+|any)$/))) {
+        if (m[1] === "any") { d.budgetMin = null; d.budgetMax = null; }
+        else {
+            const cur = d.currency === "y.e" ? "y.e" : "so'm";
+            const r = (BUDGET_RANGES[`${cur}:${d.dealType || "SALE"}`] || [])[parseInt(m[1], 10)];
+            if (r) { d.budgetMin = r[0] || null; d.budgetMax = r[1] || null; }
+        }
+        d.step = "room"; await mgrSet(chatId, lang, d); await ack();
+        await edit(t(lang, "mgr.q.rooms"), miRoomsKb(lang)); return;
+    }
+    if ((m = data.match(/^mi:room:(\d+|any)$/))) {
+        d.rooms = m[1] === "any" ? null : parseInt(m[1], 10); d.step = "name";
+        await mgrSet(chatId, lang, d); await ack();
+        await edit("📋 " + mgrReqLine(lang, d), kb([]));
+        await sendMessage(chatId, t(lang, "mgr.q.name"));
+        return;
+    }
+    if (data === "mi:phone:skip") {
+        await ack();
+        if (d.step === "phone") await mgrFinalize(chatId, lang, cq.from?.first_name || null);
+        return;
+    }
+    await ack();
+}
+
+// Menejer matn qadamlari (ism/telefon). Ishlov berilsa true qaytaradi (oqimni ushlaydi).
+export async function handleMgrText(chatId: number | string, lang: Lang, text: string, managerName: string | null): Promise<boolean> {
+    const d = await mgrGet(chatId);
+    if (!d) return false;
+    const body = text.trim();
+    if (body === "/bekor" || body === "/cancel") { await mgrClear(chatId); await sendMessage(chatId, t(lang, "mgr.cancelled")); return true; }
+    if (body.startsWith("/")) { await mgrClear(chatId); return false; } // boshqa komanda — oqimni tark etadi
+    if (d.step === "name") {
+        d.clientName = body.slice(0, 80); d.step = "phone";
+        await mgrSet(chatId, lang, d);
+        await tg("sendMessage", { chat_id: chatId, text: t(lang, "mgr.q.phone"), parse_mode: "HTML", reply_markup: miPhoneKb(lang) });
+        return true;
+    }
+    if (d.step === "phone") {
+        d.clientPhone = body.slice(0, 40);
+        await mgrSet(chatId, lang, d);
+        await mgrFinalize(chatId, lang, managerName);
+        return true;
+    }
+    // tugma qadamida matn — tugmani tanlashni so'raymiz
+    await sendMessage(chatId, t(lang, "mgr.use.buttons"));
+    return true;
+}
+
+// Mijoz kartasi (bitim rieltori ko'radigan to'liq, aniq ma'lumot)
+function mgrClientCard(lang: Lang, b: RealtorBuyer, managerName: string | null): string {
+    const who = b.name ? esc(b.name) : t(lang, "lbl.anon.buyer");
+    const phone = b.phone ? ` · 📞 <code>${esc(b.phone)}</code>` : "";
+    return [
+        `🆕 <b>${t(lang, "mgr.card.title")}</b>${managerName ? " — 👔 " + esc(managerName) : ""}`,
+        `👤 <b>${who}</b>${phone}`,
+        `📋 ${mgrReqLine(lang, b)}`,
+    ].join("\n");
+}
+
+// Oqim yakuni — RealtorBuyer yaratadi, mos uylarni sanaydi, bitim rieltorlariga karta yuboradi.
+async function mgrFinalize(chatId: number | string, lang: Lang, managerName: string | null): Promise<void> {
+    const d = await mgrGet(chatId);
+    if (!d) return;
+    const buyer = await prisma.realtorBuyer.create({
+        data: {
+            name: d.clientName || undefined,
+            phone: d.clientPhone || undefined,
+            lang,
+            propertyType: d.propertyType ?? undefined,
+            dealType: d.dealType ?? "SALE",
+            currency: d.currency ?? "so'm",
+            district: d.district ?? undefined,
+            budgetMin: d.budgetMin ?? undefined,
+            budgetMax: d.budgetMax ?? undefined,
+            rooms: d.rooms ?? undefined,
+            requestedAt: new Date(),
+            note: `👔 ${managerName || "menejer"} (id ${chatId})`,
+        },
+    });
+    await mgrClear(chatId);
+
+    const listings = await prisma.realtorListing.findMany({ take: 2000 });
+    const matches = findMatches(listings, [buyer], 50);
+
+    const dealers = await dealerChatIds();
+    for (const did of dealers) {
+        if (String(did) === String(chatId)) continue; // menejer o'zi dealer bo'lsa — kartani o'ziga yubormaydi
+        const rl = await agentLang(did);
+        await tg("sendMessage", {
+            chat_id: did, text: mgrClientCard(rl, buyer, managerName), parse_mode: "HTML", disable_web_page_preview: true,
+            reply_markup: kb([[{ text: "🔍 " + t(rl, "mgr.findhouses"), callback_data: `ml:${buyer.id}` }]]),
+        });
+    }
+    await tg("sendMessage", {
+        chat_id: chatId, parse_mode: "HTML", disable_web_page_preview: true,
+        text: mgrClientCard(lang, buyer, managerName) + "\n\n" + t(lang, "mgr.saved", { n: matches.length }),
+    });
+}
+
+// ml:<buyerId> — bitim rieltori "Mos uylarni ko'rish" bosganda mos uy kartalarini chiqaradi.
+async function handleFindHouses(cq: TgCallbackQuery): Promise<void> {
+    const lang = cq.from ? await agentLang(cq.from.id, cq.from.language_code) : "uz";
+    const chatId = cq.message?.chat.id;
+    const m = (cq.data || "").match(/^ml:(.+)$/);
+    await tg("answerCallbackQuery", { callback_query_id: cq.id });
+    if (!m || chatId == null) return;
+    const buyer = await prisma.realtorBuyer.findUnique({ where: { id: m[1] } });
+    if (!buyer) { await sendMessage(chatId, t(lang, "notfound")); return; }
+    const listings = await prisma.realtorListing.findMany({ take: 2000 });
+    const matches = findMatches(listings, [buyer], 50);
+    const n = await sendMatchCards(chatId, matches, { lang, header: "🏘 " + t(lang, "mgr.matches.header"), max: 10, silentIfEmpty: true });
+    if (!n) await sendMessage(chatId, t(lang, "mgr.nomatch"));
 }
 
 export { findMatches };
