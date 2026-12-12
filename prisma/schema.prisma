@@ -5115,6 +5115,72 @@ model BnChannelPost {
   @@index([adminChatId, status])
 }
 
+// ─── Uzum listing bot (Zayler) — rasm + bir necha qator → Uzum "Fayldan yuklash" .xlsm ───
+// Batch statuslari: OPEN | REVIEW | DONE | CANCELLED. Item: DRAFT | NEED_INFO | READY | APPROVED.
+model UzumTemplate {
+  id         String   @id @default(cuid())
+  blobUrl    String
+  listsUrl   String
+  note       String?
+  uploadedAt DateTime @default(now())
+}
+
+// /uzum-img/<id>.<ext> orqali beriladi (Uzum T ustuni https havola talab qiladi).
+model UzumImage {
+  id           String   @id @default(cuid())
+  blobUrl      String
+  ext          String
+  width        Int
+  height       Int
+  bytes        Int
+  fileUniqueId String?
+  createdAt    DateTime @default(now())
+}
+
+model UzumBatch {
+  id         String     @id @default(cuid())
+  chatId     String
+  status     String     @default("OPEN")
+  templateId String?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  items      UzumItem[]
+
+  @@index([chatId, status])
+}
+
+model UzumItem {
+  id            String    @id @default(cuid())
+  batchId       String
+  batch         UzumBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  order         Int
+  notes         String    @default("")
+  imageIds      String[]
+  fileUniqueIds String[]
+  fields        Json      @default("{}")
+  status        String    @default("DRAFT")
+  pendingField  String?
+  previewMsgId  Int?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([batchId, order])
+}
+
+// SKU bo'yicha oldin kiritilgan barqaror maydonlar — qayta so'ramaslik uchun.
+model UzumSkuMemo {
+  sku        String   @id
+  mxik       String?
+  categoryId String?
+  brand      String?
+  country    String?
+  weightG    Int?
+  heightMm   Int?
+  widthMm    Int?
+  lengthMm   Int?
+  updatedAt  DateTime @updatedAt
+}
+
 // Qisqa video havolasi: bozornarxida.uz/<code> → YouTube videoning shu soniyasi (Reels'dagi QR uchun).
 // Kod bir marta berilgach o'zgarmaydi; videoId/seconds admin botdan almashtiriladi.
 model BnVideoLink {
