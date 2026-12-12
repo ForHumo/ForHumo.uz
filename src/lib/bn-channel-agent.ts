@@ -328,6 +328,10 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
         if (cmd === "/navbat") return sendQueue(chatId);
         if (cmd === "/havola") return (await import("@/lib/bn-video-links")).handleLinkCommand(chatId, text);
         if (cmd === "/jadval") return void say(chatId, `🕘 Post vaqtlari (Toshkent): <b>${SLOTS.map((h) => `${h}:00`).join(", ")}</b>\nHar slotda navbatdagi bitta post chiqadi (taxminan o'sha soat ichida). Reel va Uzum postlari almashinib turadi.\n\nKeyingi slotlar: ${nextSlotLabels(3).join(", ")}`);
+        if (cmd === "/start") {
+            const name = msg.from.first_name ? `, ${esc(msg.from.first_name)}` : "";
+            return void say(chatId, `👋 <b>Assalomu alaykum${name}!</b>\n\nMen <b>Bozor Narxida</b> kanalining yordamchisiman. Kanalga kuniga 5 marta (<b>${SLOTS.map((h) => `${h}:00`).join(", ")}</b>) post joylayman.\n\n🎬 <b>Reel:</b> videoni yuboring, izohiga Instagram linkini qo'shing.\n🛒 <b>Uzum:</b> tovar rasmini yuboring, izohiga Uzum linki va narxini yozing.\n\nMen post matnini tayyorlayman → siz ✅ tasdiqlaysiz → navbatga tushib, vaqti kelganda kanalga chiqadi.\n\nTo'liq qo'llanma — /help\nNavbatdagi postlar — /navbat\nPost vaqtlari — /jadval`);
+        }
         return void say(chatId, HELP);
     }
 

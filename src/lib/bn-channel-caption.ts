@@ -96,7 +96,7 @@ type PostLike = Pick<BnChannelPost, "kind" | "link" | "price">;
 
 export function renderCaption(post: PostLike, d: CaptionData): string {
     const isUzum = post.kind === "UZUM";
-    const header = `<i>${a(LINKS.forHumo, "For Humo")}</i>\n<i>${a(LINKS.channel, "Bozor Narxida")}</i>`;
+    const header = `<b><i>${a(LINKS.forHumo, "For Humo")}</i></b>\n<b><i>${a(LINKS.channel, "Bozor Narxida")}</i></b>`;
     const hashtagsFor = (bz: string) => {
         const tags = ["BozorNarxida", bz, d.productTag ? tagify(d.productTag) : ""].filter(Boolean);
         return `<blockquote><i>${[...new Set(tags)].map((t) => `#${t}`).join("\n")}</i></blockquote>`;
