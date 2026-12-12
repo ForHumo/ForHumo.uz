@@ -39,6 +39,8 @@ const MEMBER = [
     { command: "keyingi", description: "Keyingi tovar" },
     { command: "tugadi", description: "Yakunlash va Uzum fayl olish" },
     { command: "shablon", description: "Shablon holati" },
+    { command: "nusxa", description: "Oldingi tovardan nusxa: /nusxa <artikul>" },
+    { command: "xato", description: "Uzum xatosini tuzatish" },
     { command: "bekor", description: "Partiyani bekor qilish" },
     { command: "start", description: "Yordam" },
 ];
