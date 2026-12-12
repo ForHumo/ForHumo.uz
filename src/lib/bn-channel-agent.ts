@@ -60,12 +60,13 @@ export async function isAdmin(userId: number): Promise<boolean> {
 }
 
 // ── Matndan link / narx ajratish ──
-export function extractInput(text: string): { instagram: string | null; uzum: string | null; price: number | null; note: string } {
+export function extractInput(text: string): { instagram: string | null; youtube: string | null; uzum: string | null; price: number | null; note: string } {
     const urls = text.match(/https?:\/\/\S+/gi) || [];
     const instagram = urls.find((u) => /instagram\.com|instagr\.am/i.test(u)) || null;
+    const youtube = urls.find((u) => /youtube\.com|youtu\.be/i.test(u)) || null;
     const uzum = urls.find((u) => /uzum\.uz/i.test(u)) || null;
     const noUrls = text.replace(/https?:\/\/\S+/gi, " ");
-    return { instagram, uzum, price: extractPrice(noUrls), note: noUrls.replace(/\s+/g, " ").trim() };
+    return { instagram, youtube, uzum, price: extractPrice(noUrls), note: noUrls.replace(/\s+/g, " ").trim() };
 }
 function extractPrice(text: string): number | null {
     const toNum = (s: string) => Number(s.replace(/[^\d]/g, ""));
@@ -156,20 +157,23 @@ async function transcribeVideo(fileId: string): Promise<string | null> {
 
 // ── Tugmalar ──
 type Btn = { text: string; url?: string; callback_data?: string };
-function linkButton(post: BnChannelPost): Btn | null {
-    if (!post.link) return null;
-    return post.kind === "REEL"
-        ? { text: "📲 Instagram'da ko'rish", url: post.link }
-        : { text: "🛒 Uzum'da sotib olish", url: post.link };
+function linkButtons(post: BnChannelPost): Btn[] {
+    if (post.kind === "REEL") {
+        const btns: Btn[] = [];
+        if (post.link) btns.push({ text: "📲 Instagram'da ko'rish", url: post.link });
+        if (post.youtubeLink) btns.push({ text: "▶️ YouTube'da ko'rish", url: post.youtubeLink });
+        return btns;
+    }
+    return post.link ? [{ text: "🛒 Uzum'da sotib olish", url: post.link }] : [];
 }
 function channelKeyboard(post: BnChannelPost) {
-    const b = linkButton(post);
-    return b ? { inline_keyboard: [[b]] } : undefined;
+    const btns = linkButtons(post);
+    return btns.length ? { inline_keyboard: [btns] } : undefined;
 }
 function previewKeyboard(post: BnChannelPost) {
     const rows: Btn[][] = [];
-    const b = linkButton(post);
-    if (b) rows.push([b]);
+    const lb = linkButtons(post);
+    if (lb.length) rows.push(lb);
     rows.push([{ text: "✅ Navbatga", callback_data: `bnc:ok:${post.id}` }, { text: "⚡ Hozir chiqarish", callback_data: `bnc:now:${post.id}` }]);
     rows.push([{ text: "🔄 Qayta yozish", callback_data: `bnc:regen:${post.id}` }, { text: "✏️ Tahrirlash", callback_data: `bnc:edit:${post.id}` }]);
     rows.push([{ text: "📋 Instagram matni", callback_data: `bnc:ig:${post.id}` }, { text: "🗑 Bekor qilish", callback_data: `bnc:cancel:${post.id}` }]);
@@ -299,7 +303,7 @@ const HELP = `👋 <b>Bozor Narxida — kanal yordamchisi</b>
 
 Kanalga kuniga 5 marta post joylayman: <b>${SLOTS.map((h) => `${h}:00`).join(", ")}</b>.
 
-🎬 <b>Reel posti:</b> videoni yuboring, izohiga Instagram linkini qo'shing. Videodagi gapni o'zim eshitib, narxlarni ajratib olaman (video 20 MB gacha bo'lsa). Kattaroq bo'lsa, narx va ma'lumotni izohga yozing.
+🎬 <b>Reel posti:</b> videoni yuboring, izohiga Instagram va/yoki YouTube linkini qo'shing (ikkalasini bersangiz postda ikkala tugma chiqadi). Videodagi gapni o'zim eshitib, narxlarni ajratib olaman (video 20 MB gacha bo'lsa). Kattaroq bo'lsa, narx va ma'lumotni izohga yozing.
 
 🖼 <b>Muqova (oblojka):</b> videodan keyin muqova rasmini oddiy rasm qilib yuboring (linksiz) — kanalda video shu rasm bilan chiqadi.
 
@@ -382,7 +386,7 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
     if (msg.video || msg.photo?.length) {
         const mediaType = msg.video ? "video" : "photo";
         const fileId = msg.video ? msg.video.file_id : msg.photo![msg.photo!.length - 1].file_id;
-        const kind = inp.uzum ? "UZUM" : inp.instagram ? "REEL" : mediaType === "video" ? "REEL" : "UZUM";
+        const kind = inp.uzum ? "UZUM" : (inp.instagram || inp.youtube) ? "REEL" : mediaType === "video" ? "REEL" : "UZUM";
         // Oldin yuborilgan pasport kutib turgan bo'lsa — videoni unga bog'laymiz.
         const waiting = msg.video ? await prisma.bnChannelPost.findFirst({
             where: { adminChatId: String(chatId), status: "NEED_VIDEO", createdAt: { gte: new Date(Date.now() - PASSPORT_WINDOW_MS) } },
@@ -390,12 +394,13 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
         }) : null;
         if (waiting) {
             const wlink = inp.instagram || waiting.link;
+            const wyt = inp.youtube || waiting.youtubeLink;
             const post = await prisma.bnChannelPost.update({
                 where: { id: waiting.id },
-                data: { fileId, mediaType: "video", kind: "REEL", link: wlink, status: wlink ? "DRAFT" : "NEED_LINK",
+                data: { fileId, mediaType: "video", kind: "REEL", link: wlink, youtubeLink: wyt, status: (wlink || wyt) ? "DRAFT" : "NEED_LINK",
                     note: [waiting.note, inp.note ? `Admin izohi: ${inp.note}` : ""].filter(Boolean).join("\n") },
             });
-            if (!wlink) return void say(chatId, "🔗 Video pasportga bog'landi. Endi reel'ning <b>Instagram linkini</b> yuboring.");
+            if (!wlink && !wyt) return void say(chatId, "🔗 Video pasportga bog'landi. Endi reel'ning <b>Instagram yoki YouTube linkini</b> yuboring.");
             await draftAndPreview(post);
             return;
         }
@@ -404,15 +409,17 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
             await say(chatId, `ℹ️ Video ${mb} MB — Telegram botlarga 20 MB dan kattasini eshittirmaydi, shuning uchun videodagi gapni o'qiy olmayman. Video pasportini (.json) yuboring yoki narx va ma'lumotni izohga yozing.`);
         }
         const link = kind === "UZUM" ? inp.uzum : inp.instagram;
+        const youtubeLink = kind === "REEL" ? inp.youtube : null;
+        const ready = kind === "UZUM" ? !!link : !!(link || youtubeLink);
         const post = await prisma.bnChannelPost.create({
             data: {
-                kind, mediaType, fileId, link, adminChatId: String(chatId),
+                kind, mediaType, fileId, link, youtubeLink, adminChatId: String(chatId),
                 price: kind === "UZUM" ? inp.price : null, note: inp.note || null,
-                status: link ? "DRAFT" : "NEED_LINK",
+                status: ready ? "DRAFT" : "NEED_LINK",
             },
         });
-        if (!link) {
-            await say(chatId, kind === "REEL" ? "🔗 Endi shu reel'ning <b>Instagram linkini</b> yuboring." : "🔗 Endi tovarning <b>Uzum linkini</b> yuboring (narxini ham yozsangiz bo'ladi).");
+        if (!ready) {
+            await say(chatId, kind === "REEL" ? "🔗 Endi shu reel'ning <b>Instagram yoki YouTube linkini</b> yuboring (ikkalasini bersangiz, postda ikkala tugma chiqadi)." : "🔗 Endi tovarning <b>Uzum linkini</b> yuboring (narxini ham yozsangiz bo'ladi).");
             return;
         }
         await draftAndPreview(post);
@@ -420,24 +427,28 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
     }
 
     // Faqat matn + link → kutilayotgan qoralamaga biriktiramiz
-    if (inp.instagram || inp.uzum) {
+    if (inp.instagram || inp.youtube || inp.uzum) {
         const pending = await prisma.bnChannelPost.findFirst({ where: { adminChatId: String(chatId), status: "NEED_LINK" }, orderBy: { createdAt: "desc" } });
         if (pending) {
             const kind = inp.uzum ? "UZUM" : "REEL";
+            const link = kind === "UZUM" ? inp.uzum : (inp.instagram ?? pending.link);
+            const youtubeLink = kind === "REEL" ? (inp.youtube ?? pending.youtubeLink) : null;
             const post = await prisma.bnChannelPost.update({
                 where: { id: pending.id },
                 data: {
-                    kind, link: kind === "UZUM" ? inp.uzum : inp.instagram, status: "DRAFT",
+                    kind, link, youtubeLink,
+                    status: (link || youtubeLink) ? "DRAFT" : "NEED_LINK",
                     price: kind === "UZUM" ? (inp.price ?? pending.price) : null,
                     note: [pending.note, inp.note].filter(Boolean).join(". ") || null,
                 },
             });
+            if (post.status === "NEED_LINK") return void say(chatId, "🔗 Reel uchun <b>Instagram yoki YouTube linkini</b> yuboring.");
             await draftAndPreview(post);
             return;
         }
         await say(chatId, inp.uzum
             ? "📸 Uzum posti uchun tovar <b>rasmini</b> ham yuboring: rasm + izohiga link, narx va qisqa ma'lumot."
-            : "🎬 Reel posti uchun <b>videoning o'zini</b> yuboring, izohiga Instagram linkini qo'shing.");
+            : "🎬 Reel posti uchun <b>videoning o'zini</b> yuboring, izohiga Instagram (va/yoki YouTube) linkini qo'shing.");
         return;
     }
     await say(chatId, HELP);
