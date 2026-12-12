@@ -643,17 +643,27 @@ function matchCardText(lang: Lang, l: RealtorListing, b: RealtorBuyer, reasons: 
 
 // Karta tugmalari (bajarilmagan juftlik uchun). Yopilgan/o'lik bo'lsa tugmasiz.
 // buyerSub: xaridor Telegram obunachisi bo'lsa — "Mijozga yubor" tugmasi (ruxsat-gate).
-function matchCardKeyboard(lang: Lang, leadId: number, buyerSub?: { subscriber: boolean; sent: boolean }): { inline_keyboard: { text: string; callback_data: string }[][] } {
-    const rows: { text: string; callback_data: string }[][] = [
+function matchCardKeyboard(lang: Lang, leadId: number, buyerSub?: { subscriber: boolean; sent: boolean }, media?: { id: string; photos: number; hasGeo: boolean }): { inline_keyboard: { text: string; callback_data: string }[][] } {
+    const rows: { text: string; callback_data: string }[][] = [];
+    // Uy rasm/lokatsiyasi (bazada bo'lsa) — kerak bo'lganda so'rab oladi (hammasi birdan emas)
+    const mrow: { text: string; callback_data: string }[] = [];
+    if (media?.photos) mrow.push({ text: `${t(lang, "b.photos")} (${media.photos})`, callback_data: `ph:${media.id}` });
+    if (media?.hasGeo) mrow.push({ text: t(lang, "b.location"), callback_data: `lo:${media.id}` });
+    if (mrow.length) rows.push(mrow);
+    rows.push(
         [{ text: t(lang, "b.contacted"), callback_data: `ld:${leadId}:c` }, { text: t(lang, "b.viewing"), callback_data: `ld:${leadId}:v` }],
         [{ text: t(lang, "b.deal"), callback_data: `ld:${leadId}:k` }, { text: t(lang, "b.closed"), callback_data: `ld:${leadId}:z` }],
         [{ text: t(lang, "b.dead"), callback_data: `ld:${leadId}:x` }],
         [{ text: t(lang, "b.draft"), callback_data: `dm:${leadId}` }],
-    ];
+    );
     if (buyerSub?.subscriber) {
         rows.push([{ text: buyerSub.sent ? t(lang, "b.sent") : t(lang, "b.send"), callback_data: `bs:${leadId}` }]);
     }
     return { inline_keyboard: rows };
+}
+// E'londan media-tugma holatini chiqaradi (rasm soni + koordinata bor-yo'qligi)
+function listingMedia(l: Pick<RealtorListing, "id" | "photos" | "lat" | "lng">): { id: string; photos: number; hasGeo: boolean } {
+    return { id: l.id, photos: l.photos?.length ?? 0, hasGeo: l.lat != null && l.lng != null };
 }
 
 // Mos juftliklarни KARTA sifatida yuboradi (har biri holat belgisi + tugmalar bilan).
@@ -703,7 +713,7 @@ export async function sendMatchCards(
             text: matchCardText(lang, m.listing, m.buyer, m.reasons, m.score, L.status),
             parse_mode: "HTML",
             disable_web_page_preview: true,
-            reply_markup: matchCardKeyboard(lang, L.id, buyerSub),
+            reply_markup: matchCardKeyboard(lang, L.id, buyerSub, listingMedia(m.listing)),
         });
     }
     return shown.length;
@@ -744,7 +754,7 @@ export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
         chat_id: msg.chat.id, message_id: msg.message_id,
         text: matchCardText(lang, l, b, r?.reasons ?? [], r?.score ?? 0, status),
         parse_mode: "HTML", disable_web_page_preview: true,
-        reply_markup: DONE_STATUSES.has(status) ? { inline_keyboard: [] } : matchCardKeyboard(lang, leadId, buyerSub),
+        reply_markup: DONE_STATUSES.has(status) ? { inline_keyboard: [] } : matchCardKeyboard(lang, leadId, buyerSub, listingMedia(l)),
     });
 }
 
@@ -894,6 +904,8 @@ export async function handleBotCallback(cq: TgCallbackQuery): Promise<void> {
     }
     if (data.startsWith("mi:")) return handleMgrCallback(cq);
     if (data.startsWith("ml:")) return handleFindHouses(cq);
+    if (data.startsWith("ph:")) return handleListingPhotos(cq);
+    if (data.startsWith("lo:")) return handleListingLocation(cq);
     if (data.startsWith("ld:")) return handleLeadCallback(cq);
     if (data.startsWith("bs:")) return handleBuyerSend(cq);
     if (data.startsWith("dm")) return handleDraftCallback(cq);
@@ -1556,6 +1568,36 @@ async function handleFindHouses(cq: TgCallbackQuery): Promise<void> {
     const matches = findMatches(listings, [buyer], 50);
     const n = await sendMatchCards(chatId, matches, { lang, header: "🏘 " + t(lang, "mgr.matches.header"), max: 10, silentIfEmpty: true });
     if (!n) await sendMessage(chatId, t(lang, "mgr.nomatch"));
+}
+
+// ── Uy media (so'rov bo'yicha) — rasm va lokatsiya bazada; kerak bo'lganda o'sha uyniki yuboriladi ──
+// ph:<listingId> — e'lon rasmlarini albom bilan yuboradi.
+async function handleListingPhotos(cq: TgCallbackQuery): Promise<void> {
+    const lang = cq.from ? await agentLang(cq.from.id, cq.from.language_code) : "uz";
+    const chatId = cq.message?.chat.id;
+    const m = (cq.data || "").match(/^ph:(.+)$/);
+    await tg("answerCallbackQuery", { callback_query_id: cq.id });
+    if (!m || chatId == null) return;
+    const l = await prisma.realtorListing.findUnique({ where: { id: m[1] }, select: { photos: true } });
+    if (!l || !l.photos?.length) { await sendMessage(chatId, t(lang, "photos.none")); return; }
+    const photos = l.photos.slice(0, 10); // Telegram albom 10 tagacha
+    if (photos.length === 1) await tg("sendPhoto", { chat_id: chatId, photo: photos[0] });
+    else await tg("sendMediaGroup", { chat_id: chatId, media: photos.map((p) => ({ type: "photo", media: p })) });
+}
+
+// lo:<listingId> — e'lon joylashuvini (Telegram lokatsiya + Maps havolasi) yuboradi.
+async function handleListingLocation(cq: TgCallbackQuery): Promise<void> {
+    const lang = cq.from ? await agentLang(cq.from.id, cq.from.language_code) : "uz";
+    const chatId = cq.message?.chat.id;
+    const m = (cq.data || "").match(/^lo:(.+)$/);
+    await tg("answerCallbackQuery", { callback_query_id: cq.id });
+    if (!m || chatId == null) return;
+    const l = await prisma.realtorListing.findUnique({ where: { id: m[1] }, select: { lat: true, lng: true, addressText: true, district: true } });
+    if (!l || l.lat == null || l.lng == null) { await sendMessage(chatId, t(lang, "loc.none")); return; }
+    await tg("sendLocation", { chat_id: chatId, latitude: l.lat, longitude: l.lng });
+    const maps = `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}`;
+    const where = esc(l.addressText || l.district || "");
+    await tg("sendMessage", { chat_id: chatId, parse_mode: "HTML", disable_web_page_preview: true, text: `📍 ${where ? where + "\n" : ""}<a href="${maps}">${t(lang, "loc.route")}</a>` });
 }
 
 export { findMatches };
