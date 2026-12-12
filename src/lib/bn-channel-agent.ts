@@ -46,12 +46,17 @@ export async function say(chatId: number | string, text: string, extra: Record<s
     return tg("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
 }
 
-// ── Ruxsat: kanal egasi/adminlari (+ ixtiyoriy BN_ADMIN_ALLOWED_IDS) ──
+// ── Ruxsat: FAQAT belgilangan ega(lar) ──
+// 2026-12-12: kanal creator/administrator fallback OLIB TASHLANDI. Avval
+// @BozorNarxidauz kanalining ISTALGAN admini bot orqali post qo'ya olardi —
+// bu zaiflik edi. Endi faqat quyidagi TG ID(lar) (+ ixtiyoriy BN_ADMIN_ALLOWED_IDS
+// env, vergul bilan) post qo'ya oladi. Yangi odam qo'shish uchun ID shu yerga
+// yoki env'ga qo'shiladi.
+const BN_POSTER_IDS = ["8090445018"]; // @AbduvorisKakhramonov (ega)
+
 export async function isAdmin(userId: number): Promise<boolean> {
     const extra = (process.env.BN_ADMIN_ALLOWED_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
-    if (extra.includes(String(userId))) return true;
-    const r = await tg<{ status: string }>("getChatMember", { chat_id: CHANNEL, user_id: userId });
-    return !!r.ok && (r.result?.status === "creator" || r.result?.status === "administrator");
+    return [...BN_POSTER_IDS, ...extra].includes(String(userId));
 }
 
 // ── Matndan link / narx ajratish ──
