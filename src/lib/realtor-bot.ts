@@ -4,6 +4,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { findMatches, scoreMatch, type Match } from "@/lib/realtor-match";
+import { watermarkTiled } from "@/lib/realtor-watermark";
 import { aiText, aiJSON, aiAvailable } from "@/lib/ai";
 import { Prisma, type RealtorListing, type RealtorBuyer } from "@prisma/client";
 import {
@@ -220,6 +221,43 @@ function splitText(text: string, max: number): string[] {
     }
     if (buf) out.push(buf);
     return out;
+}
+
+// Suv belgili rasmni (buffer) yoki URL'ni yuboradi (buffer → multipart).
+type PhotoItem = { buffer?: Buffer; url?: string };
+async function sendOnePhoto(chatId: number | string, item: PhotoItem): Promise<boolean> {
+    if (item.buffer) {
+        if (!TOKEN) return false;
+        try {
+            const form = new FormData();
+            form.append("chat_id", String(chatId));
+            form.append("photo", new Blob([new Uint8Array(item.buffer)], { type: "image/jpeg" }), "p.jpg");
+            const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendPhoto`, { method: "POST", body: form });
+            const j = await r.json().catch(() => null) as { ok?: boolean } | null;
+            return !!j?.ok;
+        } catch { return false; }
+    }
+    if (!item.url) return false;
+    const j = await tg("sendPhoto", { chat_id: chatId, photo: item.url }) as { ok?: boolean } | null;
+    return !!j?.ok;
+}
+// 2-10 ta rasmni albom qilib yuboradi (buffer → attach://, URL → to'g'ridan).
+async function sendPhotoAlbum(chatId: number | string, items: PhotoItem[]): Promise<boolean> {
+    if (!TOKEN || items.length < 2) return false;
+    try {
+        const form = new FormData();
+        form.append("chat_id", String(chatId));
+        const media = items.map((it, i) => it.buffer
+            ? { type: "photo", media: `attach://p${i}` }
+            : { type: "photo", media: it.url });
+        form.append("media", JSON.stringify(media));
+        items.forEach((it, i) => {
+            if (it.buffer) form.append(`p${i}`, new Blob([new Uint8Array(it.buffer)], { type: "image/jpeg" }), `p${i}.jpg`);
+        });
+        const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendMediaGroup`, { method: "POST", body: form });
+        const j = await r.json().catch(() => null) as { ok?: boolean } | null;
+        return !!j?.ok;
+    } catch { return false; }
 }
 
 // Telegram'ga yuborilgan hujjatni (CSV) yuklab olish
@@ -1581,8 +1619,14 @@ async function handleListingPhotos(cq: TgCallbackQuery): Promise<void> {
     const l = await prisma.realtorListing.findUnique({ where: { id: m[1] }, select: { photos: true } });
     if (!l || !l.photos?.length) { await sendMessage(chatId, t(lang, "photos.none")); return; }
     const photos = l.photos.slice(0, 10); // Telegram albom 10 tagacha
-    if (photos.length === 1) await tg("sendPhoto", { chat_id: chatId, photo: photos[0] });
-    else await tg("sendMediaGroup", { chat_id: chatId, media: photos.map((p) => ({ type: "photo", media: p })) });
+    // Har rasmga AUS suv belgisi (bo'lmasa asl URL bilan yuboriladi)
+    const items: PhotoItem[] = await Promise.all(photos.map(async (url): Promise<PhotoItem> => {
+        const buffer = await watermarkTiled(url);
+        return buffer ? { buffer } : { url };
+    }));
+    if (items.length === 1) { await sendOnePhoto(chatId, items[0]); return; }
+    const ok = await sendPhotoAlbum(chatId, items);
+    if (!ok) { for (const it of items) await sendOnePhoto(chatId, it); } // albom o'tmasa birma-bir
 }
 
 // lo:<listingId> — e'lon joylashuvini (Telegram lokatsiya + Maps havolasi) yuboradi.
