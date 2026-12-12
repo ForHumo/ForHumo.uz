@@ -32,15 +32,25 @@ const wh = await call("setWebhook", {
 });
 console.log("setWebhook:", wh.ok ? "OK" : wh.description);
 
-const cmds = await call("setMyCommands", { commands: [
+// Menyu: begonalarga faqat /start; ega va a'zolar menyusi chat-scope bilan (a'zolarga bot /start'da o'zi qo'yadi).
+// Ro'yxat src/lib/uzum-bot/access.ts bilan bir xil bo'lsin.
+const MEMBER = [
     { command: "yangi", description: "Yangi partiya" },
     { command: "keyingi", description: "Keyingi tovar" },
     { command: "tugadi", description: "Yakunlash va Uzum fayl olish" },
     { command: "shablon", description: "Shablon holati" },
     { command: "bekor", description: "Partiyani bekor qilish" },
     { command: "start", description: "Yordam" },
-] });
-console.log("setMyCommands:", cmds.ok ? "OK" : cmds.description);
+];
+const OWNER = [...MEMBER,
+    { command: "qosh", description: "Odam qo'shish: /qosh <Telegram ID> <ism>" },
+    { command: "ochir", description: "Odamni olib tashlash: /ochir <Telegram ID>" },
+    { command: "ruxsat", description: "Ruxsatli odamlar ro'yxati" },
+];
+const pub = await call("setMyCommands", { commands: [{ command: "start", description: "Boshlash" }] });
+console.log("setMyCommands (hamma):", pub.ok ? "OK" : pub.description);
+const own = await call("setMyCommands", { commands: OWNER, scope: { type: "chat", chat_id: 8090445018 } });
+console.log("setMyCommands (ega):", own.ok ? "OK" : own.description);
 
 const info = await call("getWebhookInfo");
 console.log("Webhook:", info.result?.url, info.result?.last_error_message ? `oxirgi xato: ${info.result.last_error_message}` : "");

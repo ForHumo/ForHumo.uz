@@ -15,7 +15,8 @@ import { checkImage } from "./image-check";
 import { parseTemplateLists, type TemplateLists } from "./template-lists";
 import { readSheet } from "./xlsx-read";
 import JSZip from "jszip";
-import { downloadFile, esc, isAllowed, say, sendDocument, tg } from "./tg";
+import { downloadFile, esc, isStaticAllowed, say, sendDocument, tg } from "./tg";
+import { PUBLIC_REPLY, commandsFor, isOwner, parseAccessCommand } from "./access";
 import { fillTemplate } from "./xlsm-fill";
 
 export { applyAnswer, classifyMessage, nextQuestion } from "./conversation";
@@ -376,7 +377,7 @@ async function handleCommand(chatId: number, cmdRaw: string, lists: TemplateList
 // ── Callback tugmalar ──
 async function handleCallback(cq: TgCallback) {
     const answer = (text?: string) => tg("answerCallbackQuery", { callback_query_id: cq.id, text });
-    if (!isAllowed(cq.from.id)) return void answer("Ruxsat yo'q.");
+    if (!(await canUse(cq.from.id))) return void answer("Ruxsat yo'q.");
     const chatId = cq.message?.chat.id;
     const [kind, id, arg] = (cq.data ?? "").split(":");
     if (!chatId || !id) return void answer();
@@ -415,17 +416,54 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
     } catch (e) {
         const chatId = u.message?.chat.id ?? u.callback_query?.message?.chat.id;
         const from = u.message?.from?.id ?? u.callback_query?.from.id;
-        if (chatId && from && isAllowed(from)) await say(chatId, "Ichki xatolik yuz berdi. Oxirgi amalni qaytadan yuboring.");
+        if (chatId && from && (await canUse(from).catch(() => false))) await say(chatId, "Ichki xatolik yuz berdi. Oxirgi amalni qaytadan yuboring.");
         throw e;
     }
 }
+
+// ── Ruxsat ──
+async function canUse(userId: number): Promise<boolean> {
+    if (isStaticAllowed(userId)) return true;
+    return !!(await prisma.uzumBotUser.findUnique({ where: { tgId: String(userId) } }));
+}
+
+async function setMenu(userId: number | string) {
+    await tg("setMyCommands", { commands: commandsFor(isOwner(userId)), scope: { type: "chat", chat_id: Number(userId) } });
+}
+
+async function handleAccess(chatId: number, fromId: number, ac: NonNullable<ReturnType<typeof parseAccessCommand>>) {
+    if (!isOwner(fromId)) return void say(chatId, "Bu buyruq faqat bot egasi uchun.");
+    if (ac.op === "bad") return void say(chatId, "Telegram ID raqam bo'lishi kerak. Masalan: /qosh 1817061199 Jaloliddin");
+    if (ac.op === "list") {
+        const users = await prisma.uzumBotUser.findMany({ orderBy: { createdAt: "asc" } });
+        const lines = [`Ega: ${OWNER_ID_TXT}`, ...users.map((u, i) => `${i + 1}. ${u.tgId}${u.name ? ` (${esc(u.name)})` : ""}`)];
+        return void say(chatId, `<b>Ruxsatli odamlar</b>\n${lines.join("\n")}${users.length ? "" : "\nBoshqa a'zo yo'q."}`);
+    }
+    const id = ac.id!;
+    if (isOwner(id)) return void say(chatId, "Ega doim ruxsatli.");
+    if (ac.op === "add") {
+        await prisma.uzumBotUser.upsert({ where: { tgId: id }, create: { tgId: id, name: ac.name, addedBy: String(fromId) }, update: ac.name ? { name: ac.name } : {} });
+        await setMenu(id); // bot bilan hali yozishmagan bo'lsa Telegram rad etadi — /start bosganda qo'yiladi
+        return void say(chatId, `${id}${ac.name ? ` (${esc(ac.name)})` : ""} qo'shildi. Endi u botdan foydalana oladi.`);
+    }
+    const del = await prisma.uzumBotUser.deleteMany({ where: { tgId: id } });
+    if (!del.count) return void say(chatId, `${id} ro'yxatda yo'q.`);
+    await tg("deleteMyCommands", { scope: { type: "chat", chat_id: Number(id) } });
+    return void say(chatId, `${id} olib tashlandi.`);
+}
+const OWNER_ID_TXT = "8090445018 (@AbduvorisKakhramonov)";
 
 async function route(u: TgUpdate): Promise<void> {
     if (u.callback_query) return handleCallback(u.callback_query);
     const m = u.message;
     if (!m?.from) return;
     const chatId = m.chat.id;
-    if (!isAllowed(m.from.id)) return void say(chatId, "Ruxsat yo'q.");
+    if (!(await canUse(m.from.id))) return void say(chatId, PUBLIC_REPLY);
+    if (m.text?.trim().startsWith("/")) {
+        const ac = parseAccessCommand(m.text);
+        if (ac) return handleAccess(chatId, m.from.id, ac);
+        if (/^\/start(@\w+)?$/i.test(m.text.trim())) await setMenu(m.from.id); // menyu shu odamga mos
+    }
     const kind = classifyMessage(m);
     if (kind === "template_file") return saveTemplate(chatId, m.document!.file_id);
     const tpl = await activeTemplate();

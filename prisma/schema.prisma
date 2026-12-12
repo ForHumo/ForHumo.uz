@@ -5168,6 +5168,14 @@ model UzumItem {
 }
 
 // SKU bo'yicha oldin kiritilgan barqaror maydonlar — qayta so'ramaslik uchun.
+// Uzum bot a'zolari (ega 8090445018 kodda; a'zolarni faqat ega /qosh /ochir bilan boshqaradi).
+model UzumBotUser {
+  tgId      String   @id
+  name      String?
+  addedBy   String
+  createdAt DateTime @default(now())
+}
+
 model UzumSkuMemo {
   sku        String   @id
   mxik       String?

@@ -1,8 +1,8 @@
 // Uzum listing bot — Telegram API yordamchilari (BN admin bot naqshi).
 import { createHash } from "crypto";
+import { OWNER_ID } from "./access";
 
 const TOKEN = () => process.env.ZAYLER_BOT || process.env.UZUM_BOT_TOKEN;
-const OWNER_IDS = ["8090445018"]; // @AbduvorisKakhramonov (ega)
 export const MAX_TG_DOWNLOAD = 20 * 1024 * 1024; // Bot API getFile chegarasi
 
 /** Webhook secret tokendan hosil qilinadi — alohida env shart emas. */
@@ -12,9 +12,10 @@ export function webhookSecret(): string | null {
     return createHash("sha256").update(`uzum-bot:${t}`).digest("hex").slice(0, 48);
 }
 
-export function isAllowed(userId: number): boolean {
+/** Kodda/env'da ruxsatli (ega + UZUM_BOT_ALLOWED_IDS). DB a'zolari agent.ts canUse() da. */
+export function isStaticAllowed(userId: number): boolean {
     const extra = (process.env.UZUM_BOT_ALLOWED_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
-    return [...OWNER_IDS, ...extra].includes(String(userId));
+    return [OWNER_ID, ...extra].includes(String(userId));
 }
 
 type TgResp<T = unknown> = { ok: boolean; result?: T; description?: string };
