@@ -6,7 +6,7 @@ import type { TemplateLists } from "./template-lists";
 export type TgDoc = { file_id: string; file_unique_id: string; file_name?: string; mime_type?: string; file_size?: number };
 export type TgMsg = {
     message_id: number;
-    chat: { id: number };
+    chat: { id: number; type?: string };
     from?: { id: number };
     text?: string;
     caption?: string;

@@ -1,5 +1,5 @@
 // Uzum listing bot — Telegram API yordamchilari (BN admin bot naqshi).
-import { createHash } from "crypto";
+import { createHash, timingSafeEqual } from "crypto";
 import { OWNER_ID } from "./access";
 
 const TOKEN = () => process.env.ZAYLER_BOT || process.env.UZUM_BOT_TOKEN;
@@ -10,6 +10,13 @@ export function webhookSecret(): string | null {
     const t = TOKEN();
     if (!t) return null;
     return createHash("sha256").update(`uzum-bot:${t}`).digest("hex").slice(0, 48);
+}
+
+/** Webhook kalitini doimiy vaqtda taqqoslash (timing hujumiga qarshi). */
+export function safeEqual(a: string | null, b: string): boolean {
+    if (a === null) return false;
+    const x = Buffer.from(a), y = Buffer.from(b);
+    return x.length === y.length && timingSafeEqual(x, y);
 }
 
 /** Kodda/env'da ruxsatli (ega + UZUM_BOT_ALLOWED_IDS). DB a'zolari agent.ts canUse() da. */

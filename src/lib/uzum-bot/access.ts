@@ -46,9 +46,3 @@ export const PUBLIC_COMMANDS: Cmd[] = [{ command: "start", description: "Boshlas
 export function commandsFor(owner: boolean): Cmd[] {
     return owner ? OWNER_COMMANDS : MEMBER_COMMANDS;
 }
-
-export const PUBLIC_REPLY = [
-    "Assalomu alaykum. Bu Zayler avtoehtiyot qismlar do'konining boti.",
-    "",
-    "Hozircha bot faqat Zayler jamoasi uchun ishlaydi. Tez orada shu yerda mahsulotlarni ko'rib, buyurtma berish mumkin bo'ladi.",
-].join("\n");

@@ -13,3 +13,11 @@ test("falls back to UZUM_BOT_TOKEN; none → null", () => {
     process.env.UZUM_BOT_TOKEN = "9:z";
     expect(webhookSecret()).not.toBeNull();
 });
+
+import { safeEqual } from "./tg";
+test("safeEqual compares secrets in constant time and handles length mismatch", () => {
+    expect(safeEqual("abc", "abc")).toBe(true);
+    expect(safeEqual("abc", "abd")).toBe(false);
+    expect(safeEqual("abc", "ab")).toBe(false);
+    expect(safeEqual(null, "abc")).toBe(false);
+});

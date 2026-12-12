@@ -5168,6 +5168,12 @@ model UzumItem {
 }
 
 // SKU bo'yicha oldin kiritilgan barqaror maydonlar — qayta so'ramaslik uchun.
+// Telegram update_id dedup (qayta yuborilgan update ikki marta ishlanmasin). 2 kundan eskilari tozalanadi.
+model UzumUpdate {
+  id        BigInt   @id
+  createdAt DateTime @default(now())
+}
+
 // Uzum bot a'zolari (ega 8090445018 kodda; a'zolarni faqat ega /qosh /ochir bilan boshqaradi).
 model UzumBotUser {
   tgId      String   @id
