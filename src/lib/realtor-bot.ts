@@ -681,21 +681,21 @@ function matchCardText(lang: Lang, l: RealtorListing, b: RealtorBuyer, reasons: 
 
 // Karta tugmalari (bajarilmagan juftlik uchun). Yopilgan/o'lik bo'lsa tugmasiz.
 // buyerSub: xaridor Telegram obunachisi bo'lsa — "Mijozga yubor" tugmasi (ruxsat-gate).
-function matchCardKeyboard(lang: Lang, leadId: number, buyerSub?: { subscriber: boolean; sent: boolean }, media?: { id: string; photos: number; hasGeo: boolean }): { inline_keyboard: { text: string; callback_data: string }[][] } {
-    const rows: { text: string; callback_data: string }[][] = [];
+function matchCardKeyboard(lang: Lang, leadId: number, buyerSub?: { subscriber: boolean; sent: boolean }, media?: { id: string; photos: number; hasGeo: boolean }): Kb {
+    const rows: Btn[][] = [];
     // Uy rasm/lokatsiyasi (bazada bo'lsa) — kerak bo'lganda so'rab oladi (hammasi birdan emas)
-    const mrow: { text: string; callback_data: string }[] = [];
-    if (media?.photos) mrow.push({ text: `${t(lang, "b.photos")} (${media.photos})`, callback_data: `ph:${media.id}` });
-    if (media?.hasGeo) mrow.push({ text: t(lang, "b.location"), callback_data: `lo:${media.id}` });
+    const mrow: Btn[] = [];
+    if (media?.photos) mrow.push({ text: `${t(lang, "b.photos")} (${media.photos})`, callback_data: `ph:${media.id}`, style: "primary" });
+    if (media?.hasGeo) mrow.push({ text: t(lang, "b.location"), callback_data: `lo:${media.id}`, style: "primary" });
     if (mrow.length) rows.push(mrow);
     rows.push(
         [{ text: t(lang, "b.contacted"), callback_data: `ld:${leadId}:c` }, { text: t(lang, "b.viewing"), callback_data: `ld:${leadId}:v` }],
-        [{ text: t(lang, "b.deal"), callback_data: `ld:${leadId}:k` }, { text: t(lang, "b.closed"), callback_data: `ld:${leadId}:z` }],
-        [{ text: t(lang, "b.dead"), callback_data: `ld:${leadId}:x` }],
+        [{ text: t(lang, "b.deal"), callback_data: `ld:${leadId}:k`, style: "success" }, { text: t(lang, "b.closed"), callback_data: `ld:${leadId}:z`, style: "success" }],
+        [{ text: t(lang, "b.dead"), callback_data: `ld:${leadId}:x`, style: "danger" }],
         [{ text: t(lang, "b.draft"), callback_data: `dm:${leadId}` }],
     );
     if (buyerSub?.subscriber) {
-        rows.push([{ text: buyerSub.sent ? t(lang, "b.sent") : t(lang, "b.send"), callback_data: `bs:${leadId}` }]);
+        rows.push([{ text: buyerSub.sent ? t(lang, "b.sent") : t(lang, "b.send"), callback_data: `bs:${leadId}`, style: "success" }]);
     }
     return { inline_keyboard: rows };
 }
@@ -842,11 +842,11 @@ function draftMessageText(rLang: Lang, b: RealtorBuyer, draft: string): string {
         t(rLang, "draft.copy"),
     ].join("\n");
 }
-function draftKeyboard(rLang: Lang, leadId: number): { inline_keyboard: { text: string; callback_data: string }[][] } {
+function draftKeyboard(rLang: Lang, leadId: number): Kb {
     return {
         inline_keyboard: [
-            [{ text: t(rLang, "b.allow"), callback_data: `dma:${leadId}` }, { text: t(rLang, "b.rewrite"), callback_data: `dmr:${leadId}` }],
-            [{ text: t(rLang, "b.cancel"), callback_data: `dmx:${leadId}` }],
+            [{ text: t(rLang, "b.allow"), callback_data: `dma:${leadId}`, style: "success" }, { text: t(rLang, "b.rewrite"), callback_data: `dmr:${leadId}` }],
+            [{ text: t(rLang, "b.cancel"), callback_data: `dmx:${leadId}`, style: "danger" }],
         ],
     };
 }
@@ -992,8 +992,11 @@ function cLang(rec: { lang?: string | null } | null | undefined, code?: string |
     return rec?.lang ? asLang(rec.lang) : pickLang(code);
 }
 
-type Kb = { inline_keyboard: { text: string; callback_data: string }[][] };
-function kb(rows: { text: string; callback_data: string }[][]): Kb { return { inline_keyboard: rows }; }
+// Tugma rangi (Bot API 9.4+): "primary" ko'k · "success" yashil · "danger" qizil. Berilmasa — ilova standarti.
+type BtnStyle = "primary" | "success" | "danger";
+type Btn = { text: string; callback_data: string; style?: BtnStyle };
+type Kb = { inline_keyboard: Btn[][] };
+function kb(rows: Btn[][]): Kb { return { inline_keyboard: rows }; }
 
 // Til tanlash klaviaturasi (mijoz ham rieltor ham ishlatadi: lg:<lang>)
 export function langKeyboard(): Kb {
@@ -1006,7 +1009,7 @@ function subTypeKb(lang: Lang): Kb {
     return kb(rows);
 }
 function subDealKb(lang: Lang): Kb {
-    return kb([[{ text: t(lang, "deal.buy"), callback_data: "sub:deal:SALE" }, { text: t(lang, "deal.rent"), callback_data: "sub:deal:RENT" }]]);
+    return kb([[{ text: t(lang, "deal.buy"), callback_data: "sub:deal:SALE", style: "success" }, { text: t(lang, "deal.rent"), callback_data: "sub:deal:RENT", style: "primary" }]]);
 }
 function subCurKb(lang: Lang): Kb {
     return kb([[{ text: t(lang, "cur.som"), callback_data: "sub:cur:som" }, { text: t(lang, "cur.ye"), callback_data: "sub:cur:ye" }]]);
@@ -1051,8 +1054,8 @@ function subSummaryText(b: RealtorBuyer, lang: Lang): string {
 }
 function subSummaryKb(lang: Lang, paused: boolean): Kb {
     return kb([
-        [{ text: t(lang, "btn.edit"), callback_data: "sub:edit" }],
-        [{ text: paused ? t(lang, "btn.resume") : t(lang, "btn.stop"), callback_data: paused ? "sub:resume" : "sub:stop" }],
+        [{ text: t(lang, "btn.edit"), callback_data: "sub:edit", style: "primary" }],
+        [{ text: paused ? t(lang, "btn.resume") : t(lang, "btn.stop"), callback_data: paused ? "sub:resume" : "sub:stop", style: paused ? "success" : "danger" }],
     ]);
 }
 
@@ -1374,7 +1377,7 @@ type MgrData = {
 
 // ── Rangli inline klaviaturalar (mi: prefiks) ──
 export function mgrNewBtnKb(lang: Lang): Kb {
-    return kb([[{ text: "➕ " + t(lang, "mgr.new.btn"), callback_data: "mi:new" }]]);
+    return kb([[{ text: "➕ " + t(lang, "mgr.new.btn"), callback_data: "mi:new", style: "primary" }]]);
 }
 function miTypeKb(lang: Lang): Kb {
     const rows = SUB_TYPE_KEYS.map((k) => [{ text: t(lang, "t." + k), callback_data: `mi:typ:${k}` }]);
@@ -1382,9 +1385,10 @@ function miTypeKb(lang: Lang): Kb {
     return kb(rows);
 }
 function miDealKb(lang: Lang): Kb {
+    // Rang endi haqiqiy (Bot API 9.4): sotib oladi = yashil, ijaraga = ko'k (rangli doira emoji shart emas)
     return kb([[
-        { text: "🟢 " + t(lang, "mgr.buy"), callback_data: "mi:deal:SALE" },
-        { text: "🟠 " + t(lang, "mgr.rent"), callback_data: "mi:deal:RENT" },
+        { text: t(lang, "mgr.buy"), callback_data: "mi:deal:SALE", style: "success" },
+        { text: t(lang, "mgr.rent"), callback_data: "mi:deal:RENT", style: "primary" },
     ]]);
 }
 function miCurKb(lang: Lang): Kb {
@@ -1584,7 +1588,7 @@ async function mgrFinalize(chatId: number | string, lang: Lang, managerName: str
         const rl = await agentLang(did);
         await tg("sendMessage", {
             chat_id: did, text: mgrClientCard(rl, buyer, managerName), parse_mode: "HTML", disable_web_page_preview: true,
-            reply_markup: kb([[{ text: "🔍 " + t(rl, "mgr.findhouses"), callback_data: `ml:${buyer.id}` }]]),
+            reply_markup: kb([[{ text: "🔍 " + t(rl, "mgr.findhouses"), callback_data: `ml:${buyer.id}`, style: "primary" }]]),
         });
     }
     await tg("sendMessage", {
