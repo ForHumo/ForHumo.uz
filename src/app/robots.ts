@@ -56,6 +56,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
         disallow: [
             "/api/",
             "/admin/",
+            "/aus",                 // AUS Realtor — ichki web, to'liq yopiq
             "/kabinet/",
             "/sotuvchi/",
             "/sozlamalar/",
@@ -64,6 +65,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
             "/sevimlilar",
             "/bildirishnomalar",
             "/scan",
+            "/*/aus",
             "/*/kabinet",
             "/*/admin",
             "/*/sotuvchi",
