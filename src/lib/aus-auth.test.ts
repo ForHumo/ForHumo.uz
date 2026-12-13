@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { hashPassword, verifyPassword, signAusToken, verifyAusToken } from "./aus-auth";
+import { hashPassword, verifyPassword, signAusToken, verifyAusToken, normalizeLoginInput } from "./aus-auth";
 
 describe("aus-auth parol hash (scrypt)", () => {
   it("round-trip qiladi va noto'g'ri parolni rad etadi", () => {
@@ -36,5 +36,19 @@ describe("aus-auth sessiya token (HMAC)", () => {
   it("muddati o'tgan tokenni rad etadi", () => {
     const expired = signAusToken({ uid: "u1", username: "a", role: "manager", humoId: "UZ1" }, -1);
     expect(verifyAusToken(expired)).toBeNull();
+  });
+});
+
+describe("normalizeLoginInput", () => {
+  it("username'ni trim+lowercase qiladi, to'g'ri kiritmani qabul qiladi", () => {
+    expect(normalizeLoginInput({ username: "  A.Rustamov ", password: "Secret1" }))
+      .toEqual({ username: "a.rustamov", password: "Secret1" });
+  });
+  it("bo'sh/yaroqsiz kiritmani rad etadi", () => {
+    expect(normalizeLoginInput({ username: "", password: "x" })).toBeNull();
+    expect(normalizeLoginInput({ username: "ok", password: "" })).toBeNull();
+    expect(normalizeLoginInput({ username: "a b", password: "x" })).toBeNull();
+    expect(normalizeLoginInput(null)).toBeNull();
+    expect(normalizeLoginInput({ username: "ok", password: "x".repeat(201) })).toBeNull();
   });
 });
