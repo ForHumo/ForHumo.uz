@@ -5088,6 +5088,23 @@ model RealtorAgent {
   @@index([active])
 }
 
+// AUS Realtor ichki web foydalanuvchisi — admin yaratadi (o'z-o'zidan ro'yxatdan o'tish YO'Q).
+// 2 qulf: (1) login+parol → imzolangan aus_session cookie; (2) Humo ID — For Humo
+// sessiyasidagi humoId shu humoId'ga teng bo'lishi shart. Parol: scrypt (src/lib/aus-auth.ts).
+model AusUser {
+  id           String   @id @default(cuid())
+  username     String   @unique                 // sayt bergan login
+  passwordHash String                            // scrypt hash
+  role         String   @default("manager")      // manager | dealer | admin
+  humoId       String                            // 2-qulf mosligi uchun
+  telegramId   String?                           // "o'zimga yuborish" uchun (ixtiyoriy)
+  active       Boolean  @default(true)           // false = vaqtincha o'chirilgan
+  createdBy    String?                           // yaratgan admin username
+  createdAt    DateTime @default(now())
+
+  @@index([active])
+}
+
 // ── Bozor Narxida Telegram kanal agenti (admin bot → AI matn → navbat → kanal) ──
 // Lib: src/lib/bn-channel-agent.ts. Webhook: /api/telegram/bn-admin/webhook. Cron: /api/cron/bn-channel-post/[slot].
 model BnChannelPost {
