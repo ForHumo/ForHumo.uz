@@ -38,7 +38,7 @@ export default function AusSendPanel({ listing, selectedPhotos }: { listing: Aus
     }, []);
 
     const recipientOpts: AusOpt[] = recipients.map((r) => ({ value: r.key, label: r.sub ? `${r.label} · ${r.sub}` : r.label }));
-    const photoCount = fields.photos ? (selectedPhotos.length || listing.photos.length) : 0;
+    const photoCount = fields.photos ? selectedPhotos.length : 0;
 
     const nothingSelected = !fields.photos && !fields.location && !fields.full && !fields.phone;
     const canSend = !!recipientKey && !nothingSelected && !sending;

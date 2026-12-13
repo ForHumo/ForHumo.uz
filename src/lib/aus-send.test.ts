@@ -18,6 +18,9 @@ describe("buildSendPlan", () => {
         expect(buildSendPlan(base, { photos: false, location: false, full: true, phone: false }).photoUrls).toEqual([]);
         expect(buildSendPlan(base, { photos: true, location: false, full: false, phone: false }).photoUrls).toEqual(["a", "b", "c"]);
     });
+    it("bo'sh indeks massivi = hech qaysi rasm (hamma emas)", () => {
+        expect(buildSendPlan(base, { photos: true, location: false, full: false, phone: false }, []).photoUrls).toEqual([]);
+    });
     it("koordinata bo'lsa location qaytaradi", () => {
         const p = buildSendPlan({ ...base, lat: 41.3, lng: 69.2 }, { photos: false, location: true, full: false, phone: false });
         expect(p.location).toEqual({ lat: 41.3, lng: 69.2 });

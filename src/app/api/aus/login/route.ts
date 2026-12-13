@@ -41,13 +41,10 @@ export async function POST(req: NextRequest) {
         where: { username: input.username },
         select: { id: true, username: true, role: true, humoId: true, active: true, passwordHash: true },
     });
-    let ok = false;
-    if (user) {
-        ok = user.active && verifyPassword(input.password, user.passwordHash);
-    } else {
-        void verifyPassword(input.password, DUMMY_HASH); // timing guard
-    }
-    if (!user || !ok) return NextResponse.json({ error: "invalid" }, { status: 401 });
+    // verifyPassword'ni doim chaqiramiz (topilmaganda DUMMY) — faol/nofaolni ham
+    // qisqa-tutashuvsiz tekshiramiz, timing orqali holat sizib chiqmasin.
+    const pwOk = verifyPassword(input.password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !user.active || !pwOk) return NextResponse.json({ error: "invalid" }, { status: 401 });
 
     const token = signAusToken({ uid: user.id, username: user.username, role: user.role, humoId: user.humoId });
     const res = NextResponse.json({ ok: true, humoId: user.humoId });

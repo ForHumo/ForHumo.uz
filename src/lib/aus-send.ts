@@ -33,7 +33,8 @@ export function buildSendPlan(l: PlanListing, fields: SendFields, photoIndexes?:
     // Rasmlar: tanlangan indekslar (berilsa) yoki hammasi
     let photoUrls: string[] = [];
     if (fields.photos && l.photos.length) {
-        if (photoIndexes && photoIndexes.length) {
+        if (photoIndexes) {
+            // Massiv berilgan (bo'sh bo'lsa ham hurmat qilinadi — "hech qaysi" degani)
             photoUrls = photoIndexes
                 .filter((i) => Number.isInteger(i) && i >= 0 && i < l.photos.length)
                 .map((i) => l.photos[i]);
