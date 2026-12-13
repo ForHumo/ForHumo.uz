@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { hashPassword, verifyPassword } from "./aus-auth";
+import { hashPassword, verifyPassword, signAusToken, verifyAusToken } from "./aus-auth";
 
 describe("aus-auth parol hash (scrypt)", () => {
   it("round-trip qiladi va noto'g'ri parolni rad etadi", () => {
@@ -15,5 +15,26 @@ describe("aus-auth parol hash (scrypt)", () => {
   });
   it("har safar boshqa salt — bir xil parol har xil hash beradi", () => {
     expect(hashPassword("same")).not.toBe(hashPassword("same"));
+  });
+});
+
+describe("aus-auth sessiya token (HMAC)", () => {
+  it("imzolaydi va o'qiydi (payloadni saqlaydi)", () => {
+    const tok = signAusToken({ uid: "u1", username: "alisher", role: "admin", humoId: "UZ6889574" });
+    const p = verifyAusToken(tok);
+    expect(p?.humoId).toBe("UZ6889574");
+    expect(p?.username).toBe("alisher");
+    expect(p?.role).toBe("admin");
+    expect(p?.uid).toBe("u1");
+  });
+  it("buzilgan imzoni rad etadi", () => {
+    const tok = signAusToken({ uid: "u1", username: "a", role: "manager", humoId: "UZ1" });
+    expect(verifyAusToken(tok + "x")).toBeNull();
+    expect(verifyAusToken("abc")).toBeNull();
+    expect(verifyAusToken("")).toBeNull();
+  });
+  it("muddati o'tgan tokenni rad etadi", () => {
+    const expired = signAusToken({ uid: "u1", username: "a", role: "manager", humoId: "UZ1" }, -1);
+    expect(verifyAusToken(expired)).toBeNull();
   });
 });
