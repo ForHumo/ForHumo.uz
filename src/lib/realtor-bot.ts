@@ -1648,4 +1648,41 @@ async function handleListingLocation(cq: TgCallbackQuery): Promise<void> {
     await tg("sendMessage", { chat_id: chatId, parse_mode: "HTML", disable_web_page_preview: true, text: `📍 ${where ? where + "\n" : ""}<a href="${maps}">${t(lang, "loc.route")}</a>` });
 }
 
+// ── AUS web paneli: tanlangan e'lonni Telegram'ga yuboradi (rasm+joylashuv+matn) ──
+// plan buildSendPlan() (aus-send.ts) dan keladi. Matn HTML-escape qilinadi (sendMessage HTML parse_mode).
+export async function sendListingSelection(
+    chatId: number | string,
+    plan: { text: string | null; photoUrls: string[]; location: { lat: number; lng: number } | null },
+): Promise<boolean> {
+    if (!TOKEN) return false;
+    let okAny = false;
+
+    const photos = plan.photoUrls.slice(0, 10); // Telegram albom 10 tagacha
+    if (photos.length) {
+        const items: PhotoItem[] = await Promise.all(photos.map(async (url): Promise<PhotoItem> => {
+            const buffer = await watermarkTiled(url);
+            return buffer ? { buffer } : { url };
+        }));
+        if (items.length === 1) {
+            okAny = (await sendOnePhoto(chatId, items[0])) || okAny;
+        } else {
+            const ok = await sendPhotoAlbum(chatId, items);
+            if (ok) okAny = true;
+            else for (const it of items) okAny = (await sendOnePhoto(chatId, it)) || okAny; // albom o'tmasa birma-bir
+        }
+    }
+
+    if (plan.text) {
+        await sendMessage(chatId, esc(plan.text));
+        okAny = true;
+    }
+
+    if (plan.location) {
+        const r = await tg("sendLocation", { chat_id: chatId, latitude: plan.location.lat, longitude: plan.location.lng }) as { ok?: boolean } | null;
+        okAny = !!r?.ok || okAny;
+    }
+
+    return okAny;
+}
+
 export { findMatches };
