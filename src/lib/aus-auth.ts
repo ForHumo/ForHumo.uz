@@ -35,14 +35,21 @@ export function verifyPassword(plain: string, stored: string): boolean {
 }
 
 /** Login so'rovi tanasini tozalaydi/tekshiradi. Yaroqsiz → null (route 400/401 qaytaradi). */
+// Username normalizatsiyasi (trim + kichik harf) + tekshiruv. Yagona manba (login + admin yaratish).
+export function normalizeUsername(raw: unknown): string | null {
+    const u = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    if (u.length < 2 || u.length > 40) return null;
+    if (!/^[a-z0-9._-]+$/.test(u)) return null;
+    return u;
+}
+
 export function normalizeLoginInput(raw: unknown): { username: string; password: string } | null {
     if (!raw || typeof raw !== "object") return null;
     const r = raw as Record<string, unknown>;
-    const username = typeof r.username === "string" ? r.username.trim().toLowerCase() : "";
+    const username = normalizeUsername(r.username);
     const password = typeof r.password === "string" ? r.password : "";
-    if (username.length < 2 || username.length > 40) return null;
+    if (!username) return null;
     if (password.length < 1 || password.length > 200) return null;
-    if (!/^[a-z0-9._-]+$/.test(username)) return null;
     return { username, password };
 }
 
