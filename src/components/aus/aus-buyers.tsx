@@ -100,7 +100,6 @@ export default function AusBuyers() {
 function MatchesOverlay({ buyer, onClose }: { buyer: AusBuyerDTO; onClose: () => void }) {
     const [items, setItems] = useState<MatchItem[]>([]);
     const [loading, setLoading] = useState(true);
-    const { fmt } = useAusCurrency();
 
     useEffect(() => {
         let alive = true;
@@ -162,6 +161,7 @@ function MatchesOverlay({ buyer, onClose }: { buyer: AusBuyerDTO; onClose: () =>
 }
 
 function MatchRow({ m, onStatus }: { m: MatchItem; onStatus: (listingId: string, status: string) => void }) {
+    const { fmt } = useAusCurrency();
     const l = m.listing;
     const isRent = l.dealType === "RENT";
     const hasPhoto = l.photos && l.photos.length > 0;

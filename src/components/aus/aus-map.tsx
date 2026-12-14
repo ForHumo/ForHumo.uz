@@ -65,7 +65,7 @@ function dot(maps: any, color: string, scale = 7) {
 }
 
 export default function AusMap({
-    markers, center, zoom = 12, height = 360, className, poiPreset, overlayTop, overlayCard,
+    markers, center, zoom = 12, height = 360, className, poiPreset, overlayTop, overlayCard, onFullscreenChange,
 }: {
     markers: AusMarker[];
     center?: { lat: number; lng: number };
