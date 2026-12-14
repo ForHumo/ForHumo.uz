@@ -1,9 +1,9 @@
 "use client";
 
 // AUS Realtor — "Xaritada ko'rish": filtrlangan e'lonlar xaritada pin sifatida.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "@/i18n/routing";
-import { List, Loader2, MapPin, ExternalLink, X } from "lucide-react";
+import { List, Loader2, MapPin, ExternalLink, X, Sparkles, Send } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY, AUS_LOGO_SRC } from "@/lib/aus-theme";
 import { type AusListingDTO, formatRealtorPrice } from "@/lib/aus-listings";
 import { listingGeo, geoWithJitter } from "@/lib/aus-geo";
@@ -13,19 +13,58 @@ const FETCH_LIMIT = 400;
 const FILTER_KEYS = ["deal", "district", "propertyType", "floor", "rooms", "q"] as const;
 
 export default function AusMapView({ initial }: { initial: Record<string, string | string[] | undefined> }) {
-    const params = useMemo(() => {
-        const sp = new URLSearchParams();
+    const baseline = useMemo(() => {
+        const o: Record<string, string> = {};
         for (const k of FILTER_KEYS) {
             const v = initial[k];
             const val = Array.isArray(v) ? v[0] : v;
-            if (val) sp.set(k, val);
+            if (val) o[k] = val;
         }
-        return sp;
+        return o;
     }, [initial]);
+
+    const [aiQuery, setAiQuery] = useState<Record<string, string>>({});
+    const [aiPoi, setAiPoi] = useState<string[]>([]);
+    const params = useMemo(() => {
+        const sp = new URLSearchParams();
+        for (const [k, v] of Object.entries({ ...baseline, ...aiQuery })) if (v) sp.set(k, v);
+        return sp;
+    }, [baseline, aiQuery]);
 
     const [items, setItems] = useState<AusListingDTO[]>([]);
     const [loading, setLoading] = useState(true);
     const [active, setActive] = useState<AusListingDTO | null>(null);
+
+    // Humo AI — erkin matn → filtr + POI qatlam
+    const [aiText, setAiText] = useState("");
+    const [aiBusy, setAiBusy] = useState(false);
+    const [aiReply, setAiReply] = useState("");
+    const [aiErr, setAiErr] = useState("");
+    const aiActive = Object.keys(aiQuery).length > 0 || aiPoi.length > 0;
+
+    async function askHumoAi(e?: FormEvent) {
+        e?.preventDefault();
+        const text = aiText.trim();
+        if (!text || aiBusy) return;
+        setAiBusy(true); setAiErr(""); setAiReply("");
+        try {
+            const r = await fetch("/api/aus/ai-search", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+            });
+            const d = await r.json();
+            if (!r.ok) { setAiErr(d?.error || "Xatolik yuz berdi"); return; }
+            const q = (d.query || {}) as Record<string, string>;
+            const poi = Array.isArray(d.poi) ? (d.poi as string[]) : [];
+            setAiQuery(q); setAiPoi(poi); setAiReply(d.reply || "");
+            if (Object.keys(q).length === 0 && poi.length === 0) setAiErr("Filtr aniqlanmadi — tuman, narx yoki xonani aniqroq yozing.");
+        } catch {
+            setAiErr("Tarmoq xatosi — qayta urinib ko'ring");
+        } finally {
+            setAiBusy(false);
+        }
+    }
+
+    function clearAi() { setAiQuery({}); setAiPoi([]); setAiReply(""); setAiErr(""); setAiText(""); }
 
     useEffect(() => {
         let alive = true;
@@ -82,13 +121,38 @@ export default function AusMapView({ initial }: { initial: Record<string, string
                 </Link>
             </div>
 
-            <div className="relative mt-4">
+            {/* Humo AI — erkin matndan filtr */}
+            <form onSubmit={askHumoAi} className="mt-4">
+                <div className="flex items-center gap-2 rounded-xl px-3 py-2"
+                    style={{ background: AUS.surface, border: `1px solid ${aiActive ? AUS.bronze : AUS.borderStrong}` }}>
+                    <Sparkles size={17} className="shrink-0" style={{ color: AUS.bronze }} />
+                    <input value={aiText} onChange={(e) => setAiText(e.target.value)} disabled={aiBusy}
+                        placeholder="Humo AI: masalan — Chilonzordan maktab yonidan 2 xona, 80000$ gacha"
+                        className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:opacity-60"
+                        style={{ color: AUS.ink }} />
+                    {aiActive && (
+                        <button type="button" onClick={clearAi} className="shrink-0 rounded-md px-2 py-1 text-[12px]" style={{ color: AUS.muted }}>
+                            Tozalash
+                        </button>
+                    )}
+                    <button type="submit" disabled={aiBusy || !aiText.trim()}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-1.5 text-[13px] font-medium disabled:opacity-50"
+                        style={{ background: AUS.bronze, color: AUS.onBronze }}>
+                        {aiBusy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} So&apos;rash
+                    </button>
+                </div>
+                {(aiReply || aiErr) && (
+                    <p className="mt-1.5 px-1 text-[12.5px]" style={{ color: aiErr ? AUS.danger : AUS.ink2 }}>{aiErr || aiReply}</p>
+                )}
+            </form>
+
+            <div className="relative mt-3">
                 {loading ? (
                     <div className="flex items-center justify-center rounded-xl" style={{ height: 560, background: AUS.surface2, border: `1px solid ${AUS.border}`, color: AUS.muted }}>
                         <Loader2 size={22} className="animate-spin" />
                     </div>
                 ) : (
-                    <AusMap markers={markers} height={560} />
+                    <AusMap markers={markers} height={560} poiPreset={aiPoi} />
                 )}
 
                 {/* tanlangan e'lon kartasi */}

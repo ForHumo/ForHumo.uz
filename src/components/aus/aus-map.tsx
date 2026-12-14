@@ -65,13 +65,14 @@ function dot(maps: any, color: string, scale = 7) {
 }
 
 export default function AusMap({
-    markers, center, zoom = 12, height = 360, className,
+    markers, center, zoom = 12, height = 360, className, poiPreset,
 }: {
     markers: AusMarker[];
     center?: { lat: number; lng: number };
     zoom?: number;
     height?: number;
     className?: string;
+    poiPreset?: string[]; // tashqaridan (Humo AI) POI qatlamini yoqish
 }) {
     const divRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<any>(null);
@@ -135,6 +136,13 @@ export default function AusMap({
     useEffect(() => {
         if (status === "ready" && mapRef.current) mapRef.current.setOptions({ styles: buildStyles(poi) });
     }, [poi, status]);
+
+    // Tashqi preset (Humo AI) — POI qatlamini yoqadi
+    const presetKey = (poiPreset || []).join(",");
+    useEffect(() => {
+        if (presetKey) setPoi(new Set(presetKey.split(",")));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [presetKey]);
 
     // Fullscreen almashganda — resize + markazni saqlash
     useEffect(() => {
