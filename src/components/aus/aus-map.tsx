@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // AUS Realtor — Google Maps JS o'rami. Xarita/Sputnik, joriy joylashuv, pinlar, POI filtri, fullscreen.
 // Kalit: NEXT_PUBLIC_GOOGLE_MAPS_API_KEY (brauzer). Geocoding chaqirilmaydi.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Map as MapIcon, Satellite, LocateFixed, Loader2, Plus, Minus, Maximize2, Minimize2, Layers, Check } from "lucide-react";
 import { AUS } from "@/lib/aus-theme";
 
@@ -12,7 +12,7 @@ declare global {
 }
 
 export type AusMarkerKind = "house" | "house-dim" | "buyer" | "me";
-export type AusMarker = { id: string; lat: number; lng: number; kind: AusMarkerKind; title?: string; onClick?: () => void };
+export type AusMarker = { id: string; lat: number; lng: number; kind: AusMarkerKind; title?: string; onClick?: () => void; onHover?: () => void };
 
 const MARKER_COLOR: Record<AusMarkerKind, string> = {
     house: "#C9A15E",
@@ -65,7 +65,7 @@ function dot(maps: any, color: string, scale = 7) {
 }
 
 export default function AusMap({
-    markers, center, zoom = 12, height = 360, className, poiPreset,
+    markers, center, zoom = 12, height = 360, className, poiPreset, overlayTop, overlayCard,
 }: {
     markers: AusMarker[];
     center?: { lat: number; lng: number };
@@ -73,6 +73,9 @@ export default function AusMap({
     height?: number;
     className?: string;
     poiPreset?: string[]; // tashqaridan (Humo AI) POI qatlamini yoqish
+    overlayTop?: ReactNode;  // xarita ustida (filtrlar/Humo AI) — fullscreen'da ham ko'rinadi
+    overlayCard?: ReactNode; // tanlangan/hover karta — fullscreen'da ham ko'rinadi
+    onFullscreenChange?: (fs: boolean) => void;
 }) {
     const divRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<any>(null);
@@ -123,6 +126,7 @@ export default function AusMap({
                 zIndex: mk.kind === "house" ? 100 : mk.kind === "buyer" ? 50 : 10,
             });
             if (mk.onClick) marker.addListener("click", mk.onClick);
+            if (mk.onHover) marker.addListener("mouseover", mk.onHover);
             markerObjs.current.push(marker);
             bounds.extend({ lat: mk.lat, lng: mk.lng });
             n++;
@@ -156,10 +160,12 @@ export default function AusMap({
     }, [fullscreen, status]);
 
     useEffect(() => {
+        onFullscreenChange?.(fullscreen);
         if (!fullscreen) return;
         const h = (e: KeyboardEvent) => { if (e.key === "Escape") setFullscreen(false); };
         window.addEventListener("keydown", h);
         return () => window.removeEventListener("keydown", h);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [fullscreen]);
 
     function toggleSat() {
@@ -219,48 +225,60 @@ export default function AusMap({
             {status === "loading" && (
                 <div className="absolute inset-0 flex items-center justify-center" style={{ color: AUS.muted }}><Loader2 size={20} className="animate-spin" /></div>
             )}
-            {/* Xarita / Sputnik */}
-            <div className="absolute left-3 top-3 flex overflow-hidden rounded-lg text-[12px] font-medium shadow-lg" style={{ border: `1px solid ${AUS.border}` }}>
-                <button onClick={() => sat && toggleSat()} className="inline-flex items-center gap-1 px-2.5 py-1.5"
-                    style={{ background: sat ? AUS.surface : AUS.bronze, color: sat ? AUS.ink2 : AUS.onBronze }}>
-                    <MapIcon size={13} /> Xarita
-                </button>
-                <button onClick={() => !sat && toggleSat()} className="inline-flex items-center gap-1 px-2.5 py-1.5"
-                    style={{ background: sat ? AUS.bronze : AUS.surface, color: sat ? AUS.onBronze : AUS.ink2 }}>
-                    <Satellite size={13} /> Sputnik
-                </button>
-            </div>
-            {/* O'ng-yuqori: POI filtri + fullscreen */}
-            <div className="absolute right-3 top-3 flex flex-col items-end gap-1.5">
-                <div className="flex gap-1.5">
-                    <button onClick={() => setPoiOpen((v) => !v)} aria-label="Xaritada ko'rsatish" title="Xaritada nimani ko'rsatish"
-                        className={ctrlBtn} style={{ ...ctrlStyle, background: poi.size ? AUS.bronze : AUS.surface, color: poi.size ? AUS.onBronze : AUS.bronzeDark }}>
-                        <Layers size={16} />
-                    </button>
-                    <button onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? "Kichraytirish" : "Kattalashtirish"} title={fullscreen ? "Kichraytirish" : "Kattalashtirish"} className={ctrlBtn} style={ctrlStyle}>
-                        {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                    </button>
-                </div>
-                {poiOpen && (
-                    <div className="w-[230px] rounded-xl p-1.5 shadow-2xl" style={{ background: AUS.elevated, border: `1px solid ${AUS.borderStrong}` }}>
-                        <div className="px-2 py-1 text-[11px] font-semibold" style={{ color: AUS.muted }}>Xaritada ko&apos;rsatish</div>
-                        {[{ key: "all", label: "Hammasini ko'rsatish" }, ...POI_FEATURES].map((f) => {
-                            const on = poi.has(f.key);
-                            return (
-                                <button key={f.key} onClick={() => togglePoi(f.key)}
-                                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition hover:bg-white/[0.05]"
-                                    style={{ color: on ? AUS.ink : AUS.ink2 }}>
-                                    <span className="flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded"
-                                        style={{ background: on ? AUS.bronze : "transparent", border: on ? "none" : `1px solid ${AUS.borderStrong}` }}>
-                                        {on && <Check size={11} color={AUS.onBronze} />}
-                                    </span>
-                                    {f.label}
-                                </button>
-                            );
-                        })}
+            {/* Yuqori qatlam: xarita-turi + POI/fullscreen + tashqi overlay (filtrlar / Humo AI) */}
+            <div className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2">
+                    {/* Xarita / Sputnik */}
+                    <div className="pointer-events-auto flex shrink-0 overflow-hidden rounded-lg text-[12px] font-medium shadow-lg" style={{ border: `1px solid ${AUS.border}` }}>
+                        <button onClick={() => sat && toggleSat()} className="inline-flex items-center gap-1 px-2.5 py-1.5"
+                            style={{ background: sat ? AUS.surface : AUS.bronze, color: sat ? AUS.ink2 : AUS.onBronze }}>
+                            <MapIcon size={13} /> Xarita
+                        </button>
+                        <button onClick={() => !sat && toggleSat()} className="inline-flex items-center gap-1 px-2.5 py-1.5"
+                            style={{ background: sat ? AUS.bronze : AUS.surface, color: sat ? AUS.onBronze : AUS.ink2 }}>
+                            <Satellite size={13} /> Sputnik
+                        </button>
                     </div>
-                )}
+                    {/* POI filtri + fullscreen */}
+                    <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-1.5">
+                        <div className="flex gap-1.5">
+                            <button onClick={() => setPoiOpen((v) => !v)} aria-label="Xaritada ko'rsatish" title="Xaritada nimani ko'rsatish"
+                                className={ctrlBtn} style={{ ...ctrlStyle, background: poi.size ? AUS.bronze : AUS.surface, color: poi.size ? AUS.onBronze : AUS.bronzeDark }}>
+                                <Layers size={16} />
+                            </button>
+                            <button onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? "Kichraytirish" : "Kattalashtirish"} title={fullscreen ? "Kichraytirish" : "Kattalashtirish"} className={ctrlBtn} style={ctrlStyle}>
+                                {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                            </button>
+                        </div>
+                        {poiOpen && (
+                            <div className="w-[230px] rounded-xl p-1.5 shadow-2xl" style={{ background: AUS.elevated, border: `1px solid ${AUS.borderStrong}` }}>
+                                <div className="px-2 py-1 text-[11px] font-semibold" style={{ color: AUS.muted }}>Xaritada ko&apos;rsatish</div>
+                                {[{ key: "all", label: "Hammasini ko'rsatish" }, ...POI_FEATURES].map((f) => {
+                                    const on = poi.has(f.key);
+                                    return (
+                                        <button key={f.key} onClick={() => togglePoi(f.key)}
+                                            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition hover:bg-white/[0.05]"
+                                            style={{ color: on ? AUS.ink : AUS.ink2 }}>
+                                            <span className="flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded"
+                                                style={{ background: on ? AUS.bronze : "transparent", border: on ? "none" : `1px solid ${AUS.borderStrong}` }}>
+                                                {on && <Check size={11} color={AUS.onBronze} />}
+                                            </span>
+                                            {f.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                </div>
+                {overlayTop && <div className="pointer-events-auto">{overlayTop}</div>}
             </div>
+
+            {/* Tanlangan/hover karta (fullscreen'da ham) */}
+            {overlayCard && (
+                <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 w-[92%] max-w-[440px] -translate-x-1/2">{overlayCard}</div>
+            )}
+
             {/* Zoom + joriy joylashuv (o'ng-past) */}
             <div className="absolute bottom-3 right-3 flex flex-col gap-1.5">
                 <button onClick={() => zoomBy(1)} aria-label="Yaqinlashtirish" className={ctrlBtn} style={ctrlStyle}><Plus size={16} /></button>

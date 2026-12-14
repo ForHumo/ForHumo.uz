@@ -93,7 +93,7 @@ export default function AusAdmin() {
                                 {u.telegramId && (
                                     <span className="inline-flex items-center gap-1">
                                         ·{/* eslint-disable-next-line @next/next/no-img-element */}
-                                        <img src="/aus/telegram.png" alt="" width={12} height={12} style={{ objectFit: "contain" }} /> ulangan
+                                        <img src="/aus/telegram.png" alt="" width={15} height={15} style={{ objectFit: "contain" }} /> ulangan
                                     </span>
                                 )}
                             </div>

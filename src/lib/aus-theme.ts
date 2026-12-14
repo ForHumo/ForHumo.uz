@@ -33,3 +33,9 @@ export const AUS_FONTS_HREF =
 export const AUS_FONT_DISPLAY = "'Fraunces', Georgia, 'Times New Roman', serif";
 export const AUS_FONT_BODY = "'Inter', ui-sans-serif, system-ui, sans-serif";
 export const AUS_LOGO_SRC = "/realtor/aus-logo.png";
+// Humo AI logosi — och/oq fonda QORA, to'q fonda OQ ko'rinadi.
+export const AUS_AI_LOGO_WHITE = "/aus/humo-ai-white.png";
+export const AUS_AI_LOGO_DARK = "/aus/humo-ai-dark.png";
+// Telegram logosi — xuddi shunday (to'q fon=oq, och/tilla fon=qora).
+export const AUS_TG_LOGO_WHITE = "/aus/telegram.png";
+export const AUS_TG_LOGO_DARK = "/aus/telegram-dark.png";

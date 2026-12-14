@@ -63,7 +63,7 @@ export default function AusListingCard({ l }: { l: AusListingDTO }) {
                     <span className="text-[12px]" style={{ color: AUS.muted }}>{l.propertyType || "E'lon"}</span>
                     <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: AUS.bronzeDark }}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src="/aus/telegram.png" alt="" width={14} height={14} style={{ objectFit: "contain" }} />
+                        <img src="/aus/telegram.png" alt="" width={16} height={16} style={{ objectFit: "contain" }} />
                         Ko&apos;rish / yuborish
                     </span>
                 </div>
