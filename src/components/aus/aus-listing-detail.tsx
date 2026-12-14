@@ -1,18 +1,29 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/i18n/routing";
-import { ArrowLeft, ChevronLeft, ChevronRight, MapPin, Check, Loader2, ExternalLink } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, MapPin, Check, Loader2, ExternalLink, Maximize2, X, Users } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY, AUS_LOGO_SRC } from "@/lib/aus-theme";
 import { type AusListingDTO, formatRealtorPrice } from "@/lib/aus-listings";
+import { listingGeo, geoWithJitter, districtCentroid } from "@/lib/aus-geo";
 import PhoneCopy from "@/components/aus/phone-copy";
 import AusSendPanel from "@/components/aus/aus-send-panel";
+import AusMap, { type AusMarker } from "@/components/aus/aus-map";
+
+type AreaBuyer = {
+    id: string; name: string | null; phone: string | null; district: string | null; addressText: string | null;
+    budgetMin: number | null; budgetMax: number | null; currency: string | null; rooms: number | null; dealType: string;
+};
 
 export default function AusListingDetail({ id }: { id: string }) {
     const [listing, setListing] = useState<AusListingDTO | null>(null);
+    const [areaBuyers, setAreaBuyers] = useState<AreaBuyer[]>([]);
     const [state, setState] = useState<"loading" | "ok" | "notfound">("loading");
     const [view, setView] = useState(0);
     const [selected, setSelected] = useState<Set<number>>(new Set());
+    const [zoom, setZoom] = useState(false);
+    const [activeBuyer, setActiveBuyer] = useState<AreaBuyer | null>(null);
+    const touchX = useRef<number | null>(null);
 
     useEffect(() => {
         let alive = true;
@@ -20,9 +31,10 @@ export default function AusListingDetail({ id }: { id: string }) {
             try {
                 const r = await fetch(`/api/aus/listings/${id}`);
                 if (!r.ok) { if (alive) setState("notfound"); return; }
-                const d = (await r.json()) as { listing: AusListingDTO };
+                const d = (await r.json()) as { listing: AusListingDTO; areaBuyers?: AreaBuyer[] };
                 if (!alive) return;
                 setListing(d.listing);
+                setAreaBuyers(d.areaBuyers ?? []);
                 setSelected(new Set(d.listing.photos.map((_, i) => i)));
                 setState("ok");
             } catch {
@@ -33,11 +45,53 @@ export default function AusListingDetail({ id }: { id: string }) {
     }, [id]);
 
     const selectedPhotos = useMemo(() => [...selected].sort((a, b) => a - b), [selected]);
+    const photos = listing?.photos ?? [];
+
+    const next = () => setView((v) => (v + 1) % Math.max(1, photos.length));
+    const prev = () => setView((v) => (v - 1 + Math.max(1, photos.length)) % Math.max(1, photos.length));
+
+    function onTouchStart(e: React.TouchEvent) { touchX.current = e.touches[0].clientX; }
+    function onTouchEnd(e: React.TouchEvent) {
+        if (touchX.current == null || photos.length < 2) return;
+        const dx = e.changedTouches[0].clientX - touchX.current;
+        touchX.current = null;
+        if (Math.abs(dx) > 40) (dx < 0 ? next : prev)();
+    }
+
+    // Klaviatura — lightbox ochiqligida
+    useEffect(() => {
+        if (!zoom) return;
+        const h = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setZoom(false);
+            else if (e.key === "ArrowRight") next();
+            else if (e.key === "ArrowLeft") prev();
+        };
+        window.addEventListener("keydown", h);
+        return () => window.removeEventListener("keydown", h);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [zoom, photos.length]);
+
+    const l = listing;
+
+    // Xarita nuqtalari
+    const houseGeo = l ? listingGeo(l) : null;
+    const markers: AusMarker[] = useMemo(() => {
+        const out: AusMarker[] = [];
+        if (houseGeo && l) out.push({ id: "house", lat: houseGeo.lat, lng: houseGeo.lng, kind: houseGeo.level === "exact" ? "house" : "house-dim", title: formatRealtorPrice(l.price, l.currency) });
+        for (const b of areaBuyers) {
+            const c = districtCentroid(b.district) ?? districtCentroid(b.addressText);
+            if (!c) continue;
+            const p = geoWithJitter(b.id, { lat: c.lat, lng: c.lng, level: "district" });
+            out.push({ id: `b-${b.id}`, lat: p.lat, lng: p.lng, kind: "buyer", title: b.name || "Mijoz", onClick: () => setActiveBuyer(b) });
+        }
+        return out;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [houseGeo?.lat, houseGeo?.lng, areaBuyers, l?.price, l?.currency]);
 
     if (state === "loading") {
         return <div className="flex items-center justify-center py-28" style={{ color: AUS.muted }}><Loader2 size={24} className="animate-spin" /></div>;
     }
-    if (state === "notfound" || !listing) {
+    if (state === "notfound" || !l) {
         return (
             <div className="mx-auto max-w-[700px] px-4 py-20 text-center">
                 <p className="text-[15px]" style={{ color: AUS.muted }}>E&apos;lon topilmadi.</p>
@@ -48,16 +102,14 @@ export default function AusListingDetail({ id }: { id: string }) {
         );
     }
 
-    const l = listing;
     const isRent = l.dealType === "RENT";
-    const photos = l.photos;
     const hasPhotos = photos.length > 0;
 
     function toggleSelect(i: number) {
         setSelected((prev) => {
-            const next = new Set(prev);
-            if (next.has(i)) next.delete(i); else next.add(i);
-            return next;
+            const nx = new Set(prev);
+            if (nx.has(i)) nx.delete(i); else nx.add(i);
+            return nx;
         });
     }
 
@@ -79,19 +131,18 @@ export default function AusListingDetail({ id }: { id: string }) {
                 <div className="flex flex-col gap-4">
                     {/* gallery */}
                     <div className="overflow-hidden rounded-xl" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
-                        <div className="relative aspect-[4/3] w-full" style={{ background: AUS.surface2 }}>
+                        <div className="relative aspect-[4/3] w-full select-none" style={{ background: AUS.surface2 }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
                             {hasPhotos ? (
                                 <>
                                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img src={photos[view]} alt="" className="h-full w-full object-cover" />
+                                    <img src={photos[view]} alt="" className="h-full w-full cursor-zoom-in object-cover" onClick={() => setZoom(true)} />
                                     <div aria-hidden className="pointer-events-none absolute inset-0" style={{ backgroundImage: `url(${AUS_LOGO_SRC})`, backgroundRepeat: "repeat", backgroundSize: "110px", opacity: 0.12 }} />
                                     <span className="absolute right-3 top-3 rounded-md px-2 py-0.5 text-[12px] font-medium" style={{ background: "rgba(23,24,28,0.7)", color: "#fff" }}>{view + 1}/{photos.length}</span>
+                                    <button onClick={() => setZoom(true)} aria-label="Kattalashtirish" className="absolute left-3 top-3 rounded-md p-1.5" style={{ background: "rgba(23,24,28,0.6)", color: "#fff" }}><Maximize2 size={15} /></button>
                                     {photos.length > 1 && (
                                         <>
-                                            <button onClick={() => setView((v) => (v - 1 + photos.length) % photos.length)} aria-label="Oldingi"
-                                                className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full p-1.5" style={{ background: "rgba(0,0,0,0.5)", color: "#fff" }}><ChevronLeft size={18} /></button>
-                                            <button onClick={() => setView((v) => (v + 1) % photos.length)} aria-label="Keyingi"
-                                                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5" style={{ background: "rgba(0,0,0,0.5)", color: "#fff" }}><ChevronRight size={18} /></button>
+                                            <button onClick={prev} aria-label="Oldingi" className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full p-1.5" style={{ background: "rgba(0,0,0,0.5)", color: "#fff" }}><ChevronLeft size={18} /></button>
+                                            <button onClick={next} aria-label="Keyingi" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5" style={{ background: "rgba(0,0,0,0.5)", color: "#fff" }}><ChevronRight size={18} /></button>
                                         </>
                                     )}
                                 </>
@@ -163,17 +214,32 @@ export default function AusListingDetail({ id }: { id: string }) {
                     </div>
 
                     {/* map */}
-                    {l.lat != null && l.lng != null && (
-                        <div className="rounded-xl p-4" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2 text-[14px] font-medium"><MapPin size={16} style={{ color: AUS.bronze }} /> Joylashuv</div>
-                                <a href={`https://www.google.com/maps?q=${l.lat},${l.lng}`} target="_blank" rel="noopener noreferrer"
+                    <div className="rounded-xl p-4" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2 text-[14px] font-medium"><MapPin size={16} style={{ color: AUS.bronze }} /> Joylashuv</div>
+                            {houseGeo && (
+                                <a href={`https://www.google.com/maps?q=${houseGeo.lat},${houseGeo.lng}`} target="_blank" rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 text-[13px] font-medium" style={{ color: AUS.bronzeDark }}>
                                     Google Maps <ExternalLink size={13} />
                                 </a>
-                            </div>
+                            )}
                         </div>
-                    )}
+                        {houseGeo ? (
+                            <>
+                                <div className="mt-3">
+                                    <AusMap markers={markers} center={{ lat: houseGeo.lat, lng: houseGeo.lng }} zoom={houseGeo.level === "exact" ? 15 : 13} height={320} />
+                                </div>
+                                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]" style={{ color: AUS.muted }}>
+                                    <span><span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#C9A15E" }} /> uy{houseGeo.level !== "exact" ? " (taxminiy — tuman markazi)" : ""}</span>
+                                    {areaBuyers.length > 0 && <span><span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#5B8DEF" }} /> shu tumandan uy qidirayotgan {areaBuyers.length} mijoz (bosib ko&apos;ring)</span>}
+                                </div>
+                            </>
+                        ) : (
+                            <div className="mt-3 flex items-center justify-center rounded-lg py-10 text-[13px]" style={{ background: AUS.surface2, border: `1px solid ${AUS.border}`, color: AUS.muted }}>
+                                Joylashuv aniqlanmagan
+                            </div>
+                        )}
+                    </div>
                 </div>
 
                 {/* RIGHT — send panel */}
@@ -181,6 +247,52 @@ export default function AusListingDetail({ id }: { id: string }) {
                     <AusSendPanel listing={l} selectedPhotos={selectedPhotos} />
                 </div>
             </div>
+
+            {/* Rasm lightbox (kattalashtirish) */}
+            {zoom && hasPhotos && (
+                <div className="fixed inset-0 z-[120] flex items-center justify-center" style={{ background: "rgba(8,10,14,0.92)" }} onClick={() => setZoom(false)}
+                    onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+                    <button onClick={() => setZoom(false)} aria-label="Yopish" className="absolute right-4 top-4 rounded-lg p-2" style={{ background: "rgba(255,255,255,0.1)", color: "#fff" }}><X size={20} /></button>
+                    <span className="absolute left-1/2 top-4 -translate-x-1/2 rounded-md px-2 py-0.5 text-[13px]" style={{ background: "rgba(255,255,255,0.1)", color: "#fff" }}>{view + 1}/{photos.length}</span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={photos[view]} alt="" className="max-h-[88vh] max-w-[94vw] object-contain" onClick={(e) => e.stopPropagation()} />
+                    {photos.length > 1 && (
+                        <>
+                            <button onClick={(e) => { e.stopPropagation(); prev(); }} aria-label="Oldingi" className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full p-2.5" style={{ background: "rgba(255,255,255,0.12)", color: "#fff" }}><ChevronLeft size={24} /></button>
+                            <button onClick={(e) => { e.stopPropagation(); next(); }} aria-label="Keyingi" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-2.5" style={{ background: "rgba(255,255,255,0.12)", color: "#fff" }}><ChevronRight size={24} /></button>
+                        </>
+                    )}
+                </div>
+            )}
+
+            {/* Mijoz kartasi (xaritadagi ko'k pindan) */}
+            {activeBuyer && (
+                <div className="fixed inset-0 z-[120] flex items-end justify-center sm:items-center" style={{ background: "rgba(0,0,0,0.6)" }} onClick={() => setActiveBuyer(null)}>
+                    <div className="w-full max-w-[440px] rounded-t-2xl p-5 sm:rounded-2xl" style={{ background: AUS.paper }} onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full" style={{ background: "#5B8DEF22", color: "#5B8DEF" }}><Users size={18} /></div>
+                                <div>
+                                    <div className="text-[15px] font-semibold">{activeBuyer.name || "Mijoz"}</div>
+                                    <div className="text-[12px]" style={{ color: AUS.muted }}>{activeBuyer.dealType === "RENT" ? "Ijaraga qidiryapti" : "Sotib olmoqchi"}</div>
+                                </div>
+                            </div>
+                            <button onClick={() => setActiveBuyer(null)} aria-label="Yopish" className="rounded-lg p-1.5 hover:bg-white/[0.05]"><X size={18} /></button>
+                        </div>
+                        <div className="mt-3 space-y-1.5 text-[13px]">
+                            {activeBuyer.phone && <div><PhoneCopy phone={activeBuyer.phone} /></div>}
+                            {(activeBuyer.budgetMin != null || activeBuyer.budgetMax != null) && (
+                                <div style={{ color: AUS.ink2 }}>Byudjet: {formatRealtorPrice(activeBuyer.budgetMin, activeBuyer.currency)}{activeBuyer.budgetMax != null ? ` – ${formatRealtorPrice(activeBuyer.budgetMax, activeBuyer.currency)}` : ""}</div>
+                            )}
+                            {activeBuyer.rooms != null && <div style={{ color: AUS.ink2 }}>Xonalar: {activeBuyer.rooms}</div>}
+                            <div style={{ color: AUS.muted }}>{[activeBuyer.district, activeBuyer.addressText].filter(Boolean).join(", ")}</div>
+                        </div>
+                        <Link href="/aus/mijozlar" className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium" style={{ color: AUS.bronzeDark }}>
+                            Mijozlar bo&apos;limi <ExternalLink size={13} />
+                        </Link>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "@/i18n/routing";
 import { Search, Loader2, Users, X, MapPin, Check } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY, AUS_LOGO_SRC } from "@/lib/aus-theme";
 import { type AusBuyerDTO } from "@/lib/aus-buyers";
@@ -165,6 +166,7 @@ function MatchRow({ m, onStatus }: { m: MatchItem; onStatus: (listingId: string,
     const specs = [l.rooms ? `${l.rooms} xona` : null, l.areaM2 ? `${l.areaM2} m²` : null, l.floor ? `${l.floor}-qavat` : null].filter(Boolean).join(" · ");
     return (
         <div className="flex gap-3 rounded-xl p-3" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
+            <Link href={`/aus/uy/${l.id}`} target="_blank" rel="noopener noreferrer" className="flex min-w-0 flex-1 gap-3 transition hover:opacity-90" title="Yangi vkladkada ochish">
             <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded-lg" style={{ background: AUS.surface2 }}>
                 {hasPhoto ? (
                     <>
@@ -191,6 +193,7 @@ function MatchRow({ m, onStatus }: { m: MatchItem; onStatus: (listingId: string,
                     ))}
                 </div>
             </div>
+            </Link>
             <div className="flex shrink-0 flex-col justify-center">
                 <AusSelect value={m.leadStatus ?? ""} onChange={(v) => onStatus(l.id, v)} options={STATUS_OPTS} placeholder="Bosqich" minWidth={150} />
             </div>

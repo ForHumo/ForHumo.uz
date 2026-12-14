@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Search, Loader2, Building2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "@/i18n/routing";
+import { Search, Loader2, Building2, Map as MapIcon } from "lucide-react";
 import { DISTRICTS } from "@/lib/realtor-i18n";
 import { type AusListingDTO } from "@/lib/aus-listings";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
@@ -34,6 +35,17 @@ export default function AusListings() {
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     const reqId = useRef(0);
+
+    const mapQuery = useMemo(() => {
+        const q2: Record<string, string> = {};
+        if (deal) q2.deal = deal;
+        if (district) q2.district = district;
+        if (propertyType) q2.propertyType = propertyType;
+        if (floor.trim()) q2.floor = floor.trim();
+        if (rooms) q2.rooms = rooms;
+        if (q.trim()) q2.q = q.trim();
+        return q2;
+    }, [deal, district, propertyType, floor, rooms, q]);
 
     const fetchPage = useCallback(async (skip: number) => {
         const params = new URLSearchParams();
@@ -109,6 +121,15 @@ export default function AusListings() {
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Qidirish…"
                     className="w-full rounded-lg py-2 pl-9 pr-3 text-[13px] outline-none"
                     style={{ background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink }} />
+            </div>
+
+            {/* xaritada ko'rish */}
+            <div className="mt-3">
+                <Link href={{ pathname: "/aus/xarita", query: mapQuery }}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-medium transition hover:brightness-110"
+                    style={{ background: AUS.bronzeSoft, border: `1px solid ${AUS.borderStrong}`, color: AUS.bronzeDark }}>
+                    <MapIcon size={15} /> Xaritada ko&apos;rish
+                </Link>
             </div>
 
             {/* filtrlar */}
