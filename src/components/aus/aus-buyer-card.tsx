@@ -2,9 +2,10 @@
 
 import { Search, Home, ArrowRight } from "lucide-react";
 import { AUS } from "@/lib/aus-theme";
-import { type AusBuyerDTO, formatBudget } from "@/lib/aus-buyers";
+import { type AusBuyerDTO } from "@/lib/aus-buyers";
 import { LEAD_STATUS_LABEL } from "@/lib/aus-leads";
 import PhoneCopy from "@/components/aus/phone-copy";
+import { useAusCurrency } from "@/components/aus/use-aus-currency";
 
 const STAGE_COLOR: Record<string, { bg: string; fg: string }> = {
     NEW: { bg: AUS.bronzeSoft, fg: AUS.bronzeDark },
@@ -25,6 +26,7 @@ function initials(name: string | null, phone: string | null): string {
 }
 
 export default function AusBuyerCard({ b, onOpenMatches }: { b: AusBuyerDTO; onOpenMatches: (b: AusBuyerDTO) => void }) {
+    const { fmtBudget } = useAusCurrency();
     const isRent = b.dealType === "RENT";
     const stage = b.stage ? STAGE_COLOR[b.stage] : null;
     const specs = [
@@ -59,7 +61,7 @@ export default function AusBuyerCard({ b, onOpenMatches }: { b: AusBuyerDTO; onO
                 </div>
                 <div className="mt-1 text-[13px]" style={{ color: AUS.ink }}>{specs}</div>
                 <div className="mt-0.5 text-[13px] font-medium tabular-nums" style={{ color: AUS.ink2 }}>
-                    {formatBudget(b.budgetMin, b.budgetMax, b.currency)}
+                    {fmtBudget(b.budgetMin, b.budgetMax, b.currency)}
                 </div>
                 {b.note && <div className="mt-1 line-clamp-2 text-[12px]" style={{ color: AUS.muted }}>{b.note}</div>}
             </div>

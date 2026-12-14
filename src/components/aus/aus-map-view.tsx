@@ -5,8 +5,9 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "@/i18n/routing";
 import { List, Loader2, MapPin, ExternalLink, X, Phone, Users } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY, AUS_LOGO_SRC, AUS_AI_LOGO_WHITE, AUS_AI_LOGO_DARK } from "@/lib/aus-theme";
-import { type AusListingDTO, formatRealtorPrice } from "@/lib/aus-listings";
+import { type AusListingDTO } from "@/lib/aus-listings";
 import { type AusBuyerDTO } from "@/lib/aus-buyers";
+import { useAusCurrency } from "@/components/aus/use-aus-currency";
 import { DISTRICTS } from "@/lib/realtor-i18n";
 import { listingGeo, geoWithJitter, districtCentroid } from "@/lib/aus-geo";
 import { AusSegment, AusMultiSelect, type AusOpt } from "@/components/aus/aus-ui";
@@ -32,10 +33,12 @@ const PLACE_OPTS: AusOpt[] = [
 
 type Active = { kind: "house"; l: AusListingDTO } | { kind: "buyer"; b: AusBuyerDTO } | null;
 
-function buyerBudget(b: AusBuyerDTO): string {
+type Fmt = (price: number | null | undefined, cur: string | null | undefined) => string;
+
+function buyerBudget(b: AusBuyerDTO, fmt: Fmt): string {
     const cur = b.currency || "y.e";
-    if (b.budgetMax) return formatRealtorPrice(b.budgetMax, cur);
-    if (b.budgetMin) return `${formatRealtorPrice(b.budgetMin, cur)}+`;
+    if (b.budgetMax) return fmt(b.budgetMax, cur);
+    if (b.budgetMin) return `${fmt(b.budgetMin, cur)}+`;
     return "Byudjet ko'rsatilmagan";
 }
 
@@ -61,6 +64,7 @@ export default function AusMapView({ initial }: { initial: Record<string, string
     const [placeMode, setPlaceMode] = useState<"uylar" | "mijozlar" | "hammasi">("uylar");
     const [aiPoi, setAiPoi] = useState<string[]>([]);
     const [isFs, setIsFs] = useState(false);
+    const { fmt } = useAusCurrency();
 
     const params = useMemo(() => {
         const sp = new URLSearchParams();
@@ -145,14 +149,14 @@ export default function AusMapView({ initial }: { initial: Record<string, string
         const out: AusMarker[] = [];
         for (const p of placedHouses) {
             const a: Active = { kind: "house", l: p.l };
-            out.push({ id: "h-" + p.l.id, lat: p.lat, lng: p.lng, kind: p.exact ? "house" : "house-dim", title: formatRealtorPrice(p.l.price, p.l.currency), onClick: () => setActive(a), onHover: () => setActive(a) });
+            out.push({ id: "h-" + p.l.id, lat: p.lat, lng: p.lng, kind: p.exact ? "house" : "house-dim", title: fmt(p.l.price, p.l.currency), onClick: () => setActive(a), onHover: () => setActive(a) });
         }
         for (const p of placedBuyers) {
             const a: Active = { kind: "buyer", b: p.b };
-            out.push({ id: "b-" + p.b.id, lat: p.lat, lng: p.lng, kind: "buyer", title: `${p.b.name || "Mijoz"} · ${buyerBudget(p.b)}`, onClick: () => setActive(a), onHover: () => setActive(a) });
+            out.push({ id: "b-" + p.b.id, lat: p.lat, lng: p.lng, kind: "buyer", title: `${p.b.name || "Mijoz"} · ${buyerBudget(p.b, fmt)}`, onClick: () => setActive(a), onHover: () => setActive(a) });
         }
         return out;
-    }, [placedHouses, placedBuyers]);
+    }, [placedHouses, placedBuyers, fmt]);
 
     // ── Humo AI ──
     const [aiText, setAiText] = useState("");
@@ -254,7 +258,7 @@ export default function AusMapView({ initial }: { initial: Record<string, string
                         ) : <div className="flex h-full w-full items-center justify-center" style={{ color: AUS.muted }}><MapPin size={18} /></div>}
                     </div>
                     <div className="min-w-0 flex-1 pr-4">
-                        <div className="text-[16px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>{formatRealtorPrice(active.l.price, active.l.currency)}</div>
+                        <div className="text-[16px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>{fmt(active.l.price, active.l.currency)}</div>
                         <div className="truncate text-[12px]" style={{ color: AUS.ink2 }}>
                             {[active.l.rooms ? `${active.l.rooms} xona` : null, active.l.areaM2 ? `${active.l.areaM2} m²` : null, active.l.floor ? `${active.l.floor}-qavat` : null].filter(Boolean).join(" · ")}
                         </div>
@@ -274,7 +278,7 @@ export default function AusMapView({ initial }: { initial: Record<string, string
                             <div className="text-[12px]" style={{ color: AUS.muted }}>{active.b.dealType === "RENT" ? "Ijaraga qidiryapti" : "Sotib olmoqchi"}</div>
                         </div>
                     </div>
-                    <div className="mt-2 text-[13px] font-medium tabular-nums" style={{ color: AUS.ink }}>{buyerBudget(active.b)}</div>
+                    <div className="mt-2 text-[13px] font-medium tabular-nums" style={{ color: AUS.ink }}>{buyerBudget(active.b, fmt)}</div>
                     <div className="mt-0.5 text-[12px]" style={{ color: AUS.ink2 }}>
                         {[active.b.propertyType, active.b.rooms ? `${active.b.rooms} xona` : null, active.b.district].filter(Boolean).join(" · ")}
                     </div>

@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Handshake, Loader2, MapPin, ArrowRight } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
-import { formatRealtorPrice } from "@/lib/aus-listings";
+import { useAusCurrency } from "@/components/aus/use-aus-currency";
 import PhoneCopy from "@/components/aus/phone-copy";
 
 type Listing = { id: string; price: number | null; currency: string | null; district: string | null; propertyType: string | null; dealType: string | null; addressText: string | null; rooms: number | null } | null;
@@ -19,6 +19,7 @@ const STAGE_META: Record<string, { label: string; color: string }> = {
 const ORDER = ["VIEWING", "DEAL", "CLOSED"];
 
 export default function AusDeals() {
+    const { fmt } = useAusCurrency();
     const [items, setItems] = useState<Deal[]>([]);
     const [counts, setCounts] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(true);
@@ -75,7 +76,7 @@ export default function AusDeals() {
                                 <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-2">
                                         <span className="text-[16px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>
-                                            {d.listing ? formatRealtorPrice(d.listing.price, d.listing.currency) : "E'lon o'chirilgan"}
+                                            {d.listing ? fmt(d.listing.price, d.listing.currency) : "E'lon o'chirilgan"}
                                         </span>
                                         <span className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold" style={{ background: `${meta.color}1f`, color: meta.color }}>{meta.label}</span>
                                     </div>

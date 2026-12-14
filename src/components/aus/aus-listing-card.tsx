@@ -3,9 +3,11 @@
 import { Link } from "@/i18n/routing";
 import { MapPin, Images } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY, AUS_LOGO_SRC } from "@/lib/aus-theme";
-import { type AusListingDTO, formatRealtorPrice } from "@/lib/aus-listings";
+import { type AusListingDTO } from "@/lib/aus-listings";
+import { useAusCurrency } from "@/components/aus/use-aus-currency";
 
 export default function AusListingCard({ l }: { l: AusListingDTO }) {
+    const { fmt } = useAusCurrency();
     const isNew = Date.now() - new Date(l.importedAt).getTime() < 48 * 3600 * 1000;
     const hasPhoto = Array.isArray(l.photos) && l.photos.length > 0;
     const isRent = l.dealType === "RENT";
@@ -47,7 +49,7 @@ export default function AusListingCard({ l }: { l: AusListingDTO }) {
             <div className="p-3.5">
                 <div className="flex items-center justify-between gap-2">
                     <span className="text-[17px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>
-                        {formatRealtorPrice(l.price, l.currency)}
+                        {fmt(l.price, l.currency)}
                     </span>
                     <span className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold"
                         style={{ background: isRent ? `${AUS.rent}1a` : `${AUS.sale}1a`, color: isRent ? AUS.rent : AUS.sale }}>

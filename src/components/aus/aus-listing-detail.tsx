@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/i18n/routing";
 import { ArrowLeft, ChevronLeft, ChevronRight, MapPin, Check, Loader2, ExternalLink, Maximize2, X, Users } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY, AUS_LOGO_SRC } from "@/lib/aus-theme";
-import { type AusListingDTO, formatRealtorPrice } from "@/lib/aus-listings";
+import { type AusListingDTO } from "@/lib/aus-listings";
+import { useAusCurrency } from "@/components/aus/use-aus-currency";
 import { listingGeo, geoWithJitter, districtCentroid } from "@/lib/aus-geo";
 import PhoneCopy from "@/components/aus/phone-copy";
 import AusSendPanel from "@/components/aus/aus-send-panel";
@@ -23,6 +24,7 @@ export default function AusListingDetail({ id }: { id: string }) {
     const [selected, setSelected] = useState<Set<number>>(new Set());
     const [zoom, setZoom] = useState(false);
     const [activeBuyer, setActiveBuyer] = useState<AreaBuyer | null>(null);
+    const { fmt } = useAusCurrency();
     const touchX = useRef<number | null>(null);
 
     useEffect(() => {
@@ -77,7 +79,7 @@ export default function AusListingDetail({ id }: { id: string }) {
     const houseGeo = l ? listingGeo(l) : null;
     const markers: AusMarker[] = useMemo(() => {
         const out: AusMarker[] = [];
-        if (houseGeo && l) out.push({ id: "house", lat: houseGeo.lat, lng: houseGeo.lng, kind: houseGeo.level === "exact" ? "house" : "house-dim", title: formatRealtorPrice(l.price, l.currency) });
+        if (houseGeo && l) out.push({ id: "house", lat: houseGeo.lat, lng: houseGeo.lng, kind: houseGeo.level === "exact" ? "house" : "house-dim", title: fmt(l.price, l.currency) });
         for (const b of areaBuyers) {
             const c = districtCentroid(b.district) ?? districtCentroid(b.addressText);
             if (!c) continue;
@@ -86,7 +88,7 @@ export default function AusListingDetail({ id }: { id: string }) {
         }
         return out;
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [houseGeo?.lat, houseGeo?.lng, areaBuyers, l?.price, l?.currency]);
+    }, [houseGeo?.lat, houseGeo?.lng, areaBuyers, l?.price, l?.currency, fmt]);
 
     if (state === "loading") {
         return <div className="flex items-center justify-center py-28" style={{ color: AUS.muted }}><Loader2 size={24} className="animate-spin" /></div>;
@@ -176,9 +178,9 @@ export default function AusListingDetail({ id }: { id: string }) {
                     <div className="rounded-xl p-4" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex items-baseline gap-2">
-                                <span className="text-[24px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>{formatRealtorPrice(l.price, l.currency)}</span>
+                                <span className="text-[24px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>{fmt(l.price, l.currency)}</span>
                                 {l.prevPrice != null && l.price != null && l.prevPrice > l.price && (
-                                    <span className="text-[14px] line-through" style={{ color: AUS.muted }}>{formatRealtorPrice(l.prevPrice, l.currency)}</span>
+                                    <span className="text-[14px] line-through" style={{ color: AUS.muted }}>{fmt(l.prevPrice, l.currency)}</span>
                                 )}
                             </div>
                             <span className="shrink-0 rounded-md px-2 py-0.5 text-[12px] font-semibold" style={{ background: isRent ? `${AUS.rent}1a` : `${AUS.sale}1a`, color: isRent ? AUS.rent : AUS.sale }}>{isRent ? "Ijara" : "Sotuv"}</span>
@@ -282,7 +284,7 @@ export default function AusListingDetail({ id }: { id: string }) {
                         <div className="mt-3 space-y-1.5 text-[13px]">
                             {activeBuyer.phone && <div><PhoneCopy phone={activeBuyer.phone} /></div>}
                             {(activeBuyer.budgetMin != null || activeBuyer.budgetMax != null) && (
-                                <div style={{ color: AUS.ink2 }}>Byudjet: {formatRealtorPrice(activeBuyer.budgetMin, activeBuyer.currency)}{activeBuyer.budgetMax != null ? ` – ${formatRealtorPrice(activeBuyer.budgetMax, activeBuyer.currency)}` : ""}</div>
+                                <div style={{ color: AUS.ink2 }}>Byudjet: {fmt(activeBuyer.budgetMin, activeBuyer.currency)}{activeBuyer.budgetMax != null ? ` – ${fmt(activeBuyer.budgetMax, activeBuyer.currency)}` : ""}</div>
                             )}
                             {activeBuyer.rooms != null && <div style={{ color: AUS.ink2 }}>Xonalar: {activeBuyer.rooms}</div>}
                             <div style={{ color: AUS.muted }}>{[activeBuyer.district, activeBuyer.addressText].filter(Boolean).join(", ")}</div>

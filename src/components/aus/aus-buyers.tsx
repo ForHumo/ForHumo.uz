@@ -5,7 +5,8 @@ import { Link } from "@/i18n/routing";
 import { Search, Loader2, Users, X, MapPin, Check } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY, AUS_LOGO_SRC } from "@/lib/aus-theme";
 import { type AusBuyerDTO } from "@/lib/aus-buyers";
-import { type AusListingDTO, formatRealtorPrice } from "@/lib/aus-listings";
+import { type AusListingDTO } from "@/lib/aus-listings";
+import { useAusCurrency } from "@/components/aus/use-aus-currency";
 import { LEAD_STATUSES, LEAD_STATUS_LABEL } from "@/lib/aus-leads";
 import { AusSelect, AusSegment, type AusOpt } from "@/components/aus/aus-ui";
 import AusBuyerCard from "@/components/aus/aus-buyer-card";
@@ -99,6 +100,7 @@ export default function AusBuyers() {
 function MatchesOverlay({ buyer, onClose }: { buyer: AusBuyerDTO; onClose: () => void }) {
     const [items, setItems] = useState<MatchItem[]>([]);
     const [loading, setLoading] = useState(true);
+    const { fmt } = useAusCurrency();
 
     useEffect(() => {
         let alive = true;
@@ -180,7 +182,7 @@ function MatchRow({ m, onStatus }: { m: MatchItem; onStatus: (listingId: string,
             </div>
             <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                    <span className="text-[15px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>{formatRealtorPrice(l.price, l.currency)}</span>
+                    <span className="text-[15px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>{fmt(l.price, l.currency)}</span>
                     <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold" style={{ background: isRent ? `${AUS.rent}1a` : `${AUS.sale}1a`, color: isRent ? AUS.rent : AUS.sale }}>{isRent ? "Ijara" : "Sotuv"}</span>
                 </div>
                 <div className="truncate text-[12px]" style={{ color: AUS.ink2 }}>{specs}</div>

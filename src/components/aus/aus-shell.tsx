@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { Link, usePathname } from "@/i18n/routing";
 import { Building2, Users, Contact, Handshake, BarChart3, ShieldCheck, LogOut, Loader2 } from "lucide-react";
 import { AUS, AUS_FONTS_HREF, AUS_FONT_DISPLAY, AUS_FONT_BODY, AUS_LOGO_SRC } from "@/lib/aus-theme";
+import { AusCurrencyToggle } from "@/components/aus/use-aus-currency";
 
 type AusRoute = "/aus" | "/aus/mijozlar" | "/aus/realtorlar" | "/aus/bitimlar" | "/aus/hisobot" | "/aus/admin";
 type NavItem = { href: AusRoute; label: string; icon: React.ReactNode; match: (p: string) => boolean };
@@ -71,6 +72,10 @@ export default function AusShell({
                     ))}
                 </nav>
                 <div className="p-3" style={{ borderTop: `1px solid ${AUS.border}` }}>
+                    <div className="mb-2 flex items-center justify-between px-2">
+                        <span className="text-[12px]" style={{ color: AUS.muted }}>Valyuta</span>
+                        <AusCurrencyToggle />
+                    </div>
                     <div className="mb-2 px-2">
                         <div className="text-[13px] font-semibold">{username}</div>
                         <div className="text-[12px]" style={{ color: AUS.muted }}>{ROLE_LABEL[role] ?? role}</div>
@@ -96,6 +101,7 @@ export default function AusShell({
                         <TopLink key={n.href} item={n} active={n.match(pathname)} />
                     ))}
                 </nav>
+                <AusCurrencyToggle className="shrink-0" />
                 <button onClick={logout} disabled={loggingOut} aria-label="Chiqish" style={{ color: AUS.ink2 }}>
                     {loggingOut ? <Loader2 size={18} className="animate-spin" /> : <LogOut size={18} />}
                 </button>
