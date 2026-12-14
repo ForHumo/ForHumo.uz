@@ -23,3 +23,30 @@
 - Tavsiya: xarita ko'rsatish Leaflet/OSM (bepul), Google faqat geocoding (+ autocomplete).
 - Env: `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `GOOGLE_MAPS_API_KEY`.
 - Bitta integratsiya barcha For Humo loyihalariga (AUS, BN, boshqalar) ishlatiladi.
+- ✅ BAJARILDI (2026-12-14): Google Maps JS ishga tushdi — e'lon kartasida xarita + mijoz pinlari, "Xaritada ko'rish" (barcha e'lonlar pin), galereya swipe/zoom. Tuman markazlari fallback (xarajatsiz). `aus-geo.ts`, `aus-map.tsx`, `aus-map-view.tsx`.
+
+---
+
+## 2026-12-14 (Maps feedback'dan — keyingi versiya)
+
+### 6. Chiqitdon (Trash) — umumiy, 90 kun
+- Ishchi biror e'lonni **chiqitdonga tashlashi** mumkin (uy sotilgan / endi kerak emas) — ro'yxatda chalg'itmasin.
+- **Umumiy chiqitdon:** bitta ishchi tashlasa, boshqa ishchilar ham ko'radi (e'lon hammaning ro'yxatidan yo'qoladi).
+- **Sabab majburiy:** nega tashlayotgani yoziladi (keyin qayta ishlaganda qiynalmaslik uchun).
+- E'lon chiqitdonda **90 kun** turadi, so'ng **o'zi o'chadi** (cron — lekin Hobby'da kunlik cron; shunга mos).
+- Chiqitdondan **qaytarish vakolati faqat founder'da** (admin). Oddiy ishchi qaytara olmaydi.
+- Model: `RealtorListing`ga `trashedAt`/`trashedById`/`trashReason` qo'shish yoki alohida `RealtorTrash` jadvali. Ro'yxat GET'lari `trashedAt: null` bilan filtrlanadi (xuddi BN `hidden` naqshi).
+
+### 7. Saqlab qo'yish (Saqlanganlar)
+- Ishchi e'lonni **o'ziga saqlab qo'yadi** ("bugun ko'rib qo'ydim, ertaga sotaman — qidirib yurmay").
+- **Shaxsiy** (har ishchi o'ziniki). Model: `RealtorSaved(userId, listingId, @@unique)`.
+- Agar saqlangan uy bazadan/ro'yxatdan ketsa — Saqlanganlarda **"Uy endi ro'yxatda yo'q"** deb ko'rsatiladi + **chiqitdon ikonkasi** (uni bosib chiqitdonga tashlash mumkin).
+
+### 8. Hisobot — jamoaviy / leaderboard + Excel (ALOHIDA REJA KERAK)
+> Founder: "to'liq sinchkovlik bilan o'ylab reja tuzamiz, keyin alohida ishlaymiz." Tepadagi tuzatishlardan keyin.
+- **Excel eksport** funksiyasi (Uylar / Hisobot / Realtor'lar).
+- **Hisobot hammaga bir xil ko'rinadi** (hozir ham shunday).
+- **Kim qancha ishladi:** kim nechta e'lon yopdi, qancha mijoz bilan gaplashdi.
+- **Ishchi kartalari** (Realtor'lar bo'limida): A ishchini bossa → "Shuncha odam bilan gaplashdi", "Shuncha mijozni sotuvchi bilan kelishtirib pul oldi" ($ va so'm **alohida**), va h.k.
+- **Bellashuv (gamification):** ma'lum davrda 1-2-3 o'rinlarга **bonus (pul)** — ishchilar shu uchun kurashadi. Jamoaviy kuchaytiradi.
+- Bu bo'lim to'liq alohida brainstorming + reja talab qiladi (model: ishchi harakatlari logi, pul yig'indilari, davr/leaderboard hisobi).

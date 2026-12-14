@@ -4,7 +4,7 @@
 // AUS Realtor — Google Maps JS o'rami. Xarita/Sputnik rejimi, joriy joylashuv, turli pinlar.
 // Kalit: NEXT_PUBLIC_GOOGLE_MAPS_API_KEY (brauzer). Geocoding chaqirilmaydi.
 import { useEffect, useRef, useState } from "react";
-import { Map as MapIcon, Satellite, LocateFixed, Loader2 } from "lucide-react";
+import { Map as MapIcon, Satellite, LocateFixed, Loader2, Plus, Minus, Maximize2, Minimize2 } from "lucide-react";
 import { AUS } from "@/lib/aus-theme";
 
 declare global {
@@ -20,6 +20,13 @@ const MARKER_COLOR: Record<AusMarkerKind, string> = {
     buyer: "#5B8DEF",      // ko'k — mijoz
     me: "#34B37E",         // yashil — joriy joylashuv
 };
+
+// Xaritani toza qilish — do'kon/park/metro/transport yozuvlari pinlarga halaqit bermasin.
+const POI_HIDE: any[] = [
+    { featureType: "poi", stylers: [{ visibility: "off" }] },
+    { featureType: "transit", stylers: [{ visibility: "off" }] },
+    { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+];
 
 let gmapsPromise: Promise<any> | null = null;
 function loadGoogleMaps(): Promise<any> {
@@ -59,6 +66,7 @@ export default function AusMap({
     const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
     const [sat, setSat] = useState(false);
     const [locating, setLocating] = useState(false);
+    const [fullscreen, setFullscreen] = useState(false);
 
     // Xaritani bir marta yaratish
     useEffect(() => {
@@ -70,10 +78,11 @@ export default function AusMap({
                 zoom,
                 mapTypeId: "roadmap",
                 disableDefaultUI: true,
-                zoomControl: true,
+                zoomControl: false,
                 gestureHandling: "greedy",
                 clickableIcons: false,
                 backgroundColor: AUS.surface2,
+                styles: POI_HIDE,
             });
             setStatus("ready");
         }).catch(() => { if (alive) setStatus("error"); });
@@ -107,10 +116,33 @@ export default function AusMap({
         else if (n === 1) { mapRef.current.setCenter({ lat: markers[0].lat, lng: markers[0].lng }); mapRef.current.setZoom(15); }
     }, [markers, status, center, zoom]);
 
+    // Fullscreen almashganda — konteyner o'lchami o'zgaradi, Google'ga resize signal + markazni saqlash
+    useEffect(() => {
+        if (status !== "ready" || !mapRef.current || !window.google) return;
+        const c = mapRef.current.getCenter();
+        const id = setTimeout(() => {
+            window.google.maps.event.trigger(mapRef.current, "resize");
+            if (c) mapRef.current.setCenter(c);
+        }, 60);
+        return () => clearTimeout(id);
+    }, [fullscreen, status]);
+
+    // Fullscreen'da ESC bilan chiqish
+    useEffect(() => {
+        if (!fullscreen) return;
+        const h = (e: KeyboardEvent) => { if (e.key === "Escape") setFullscreen(false); };
+        window.addEventListener("keydown", h);
+        return () => window.removeEventListener("keydown", h);
+    }, [fullscreen]);
+
     function toggleSat() {
         const next = !sat;
         setSat(next);
         mapRef.current?.setMapTypeId(next ? "hybrid" : "roadmap");
+    }
+    function zoomBy(d: number) {
+        if (!mapRef.current) return;
+        mapRef.current.setZoom((mapRef.current.getZoom() || zoom) + d);
     }
 
     function locateMe() {
@@ -139,9 +171,15 @@ export default function AusMap({
         );
     }
 
+    const ctrlBtn = "inline-flex h-9 w-9 items-center justify-center rounded-lg shadow-lg";
+    const ctrlStyle = { background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.bronzeDark } as const;
+
     return (
-        <div className={`relative overflow-hidden rounded-xl ${className || ""}`} style={{ height, border: `1px solid ${AUS.border}`, background: AUS.surface2 }}>
-            <div ref={divRef} className="h-full w-full" />
+        <div
+            className={fullscreen ? "fixed inset-0 z-[140]" : `relative overflow-hidden rounded-xl ${className || ""}`}
+            style={fullscreen ? { background: AUS.surface2 } : { height, border: `1px solid ${AUS.border}`, background: AUS.surface2 }}
+        >
+            <div ref={divRef} className={fullscreen ? "h-full w-full" : "h-full w-full"} />
             {status === "loading" && (
                 <div className="absolute inset-0 flex items-center justify-center" style={{ color: AUS.muted }}><Loader2 size={20} className="animate-spin" /></div>
             )}
@@ -156,12 +194,20 @@ export default function AusMap({
                     <Satellite size={13} /> Sputnik
                 </button>
             </div>
-            {/* Joriy joylashuv */}
-            <button onClick={locateMe} aria-label="Joriy joylashuv" title="Joriy joylashuv"
-                className="absolute bottom-3 right-3 inline-flex h-9 w-9 items-center justify-center rounded-lg shadow-lg"
-                style={{ background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.bronzeDark }}>
-                {locating ? <Loader2 size={16} className="animate-spin" /> : <LocateFixed size={16} />}
-            </button>
+            {/* Kattalashtirish / Fullscreen (o'ng-yuqori) */}
+            <div className="absolute right-3 top-3 flex flex-col gap-1.5">
+                <button onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? "Kichraytirish" : "Kattalashtirish"} title={fullscreen ? "Kichraytirish" : "Kattalashtirish"} className={ctrlBtn} style={ctrlStyle}>
+                    {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                </button>
+            </div>
+            {/* Zoom (o'ng-past, joriy joylashuv tepasida) */}
+            <div className="absolute bottom-3 right-3 flex flex-col gap-1.5">
+                <button onClick={() => zoomBy(1)} aria-label="Yaqinlashtirish" className={ctrlBtn} style={ctrlStyle}><Plus size={16} /></button>
+                <button onClick={() => zoomBy(-1)} aria-label="Uzoqlashtirish" className={ctrlBtn} style={ctrlStyle}><Minus size={16} /></button>
+                <button onClick={locateMe} aria-label="Joriy joylashuv" title="Joriy joylashuv" className={ctrlBtn} style={{ ...ctrlStyle, color: AUS.bronzeDark }}>
+                    {locating ? <Loader2 size={16} className="animate-spin" /> : <LocateFixed size={16} />}
+                </button>
+            </div>
         </div>
     );
 }

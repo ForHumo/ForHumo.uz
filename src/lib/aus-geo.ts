@@ -24,6 +24,16 @@ const DISTRICT_CENTROIDS: { tokens: string[]; lat: number; lng: number }[] = [
 const CITY = { lat: 41.3111, lng: 69.2797 }; // Toshkent markazi (oxirgi fallback)
 const CITY_TOKENS = ["toshkent", "ташкент", "tashkent"];
 
+/** Tuman label'i (UZ) uchun DB'da mos keladigan qidiruv tokenlari (UZ + RU).
+ *  Scraper tuman nomini goh UZ, goh RU yozadi — shuning uchun ikkala shaklni ham qaytaramiz. */
+export function districtTokens(label: string | null | undefined): string[] {
+    if (!label) return [];
+    const s = label.toLowerCase();
+    for (const d of DISTRICT_CENTROIDS) if (d.tokens.some((t) => s.includes(t) || t.includes(s))) return d.tokens;
+    if (s.includes("viloyat") || s.includes("област")) return ["viloyat", "ташкентск", "област"];
+    return [label.trim()];
+}
+
 /** Matndan (tuman nomi yoki manzil) markaziy nuqtani topadi. */
 export function districtCentroid(text: string | null | undefined): { lat: number; lng: number; level: "district" | "city" } | null {
     if (!text) return null;

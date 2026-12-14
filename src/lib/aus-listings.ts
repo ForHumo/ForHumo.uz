@@ -1,5 +1,6 @@
 // AUS Realtor — uylar ro'yxati filtri (sof, test qilinadigan). Prisma'ni faqat TIP sifatida import qiladi.
 import type { Prisma } from "@prisma/client";
+import { districtTokens } from "./aus-geo";
 
 /** Klient uchun e'lon DTO (JSON ustida — sana string). */
 export interface AusListingDTO {
@@ -45,10 +46,30 @@ export interface ListingFilters {
 /** Query filtrlarini Prisma where'ga aylantiradi. Yaroqsiz qiymatlar e'tiborsiz qoldiriladi. */
 export function buildListingWhere(f: ListingFilters): Prisma.RealtorListingWhereInput {
     const where: Prisma.RealtorListingWhereInput = {};
+    const and: Prisma.RealtorListingWhereInput[] = [];
     if (f.deal === "SALE" || f.deal === "RENT") where.dealType = f.deal;
-    if (f.district && f.district.trim()) where.district = f.district.trim();
+
+    // Tuman: UZ label'ni DB'dagi UZ+RU qiymatlarga token orqali moslaymiz (scraper aralash yozadi).
+    // Bir nechta tuman vergul bilan: "Chilonzor,Olmazor" — har biri OR'ga qo'shiladi.
+    if (f.district && f.district.trim()) {
+        const labels = f.district.split(",").map((s) => s.trim()).filter(Boolean);
+        const or: Prisma.RealtorListingWhereInput[] = [];
+        for (const label of labels) {
+            for (const tk of districtTokens(label)) {
+                or.push({ district: { contains: tk, mode: "insensitive" } });
+                or.push({ addressText: { contains: tk, mode: "insensitive" } });
+            }
+        }
+        if (or.length) and.push({ OR: or });
+    }
+
     if (f.propertyType && f.propertyType.trim()) where.propertyType = { equals: f.propertyType.trim(), mode: "insensitive" };
-    if (f.floor && f.floor.trim()) where.floor = { contains: f.floor.trim(), mode: "insensitive" };
+
+    // Qavat: ANIQ joriy qavat. "3" => floor "3" yoki "3/9"; lekin "13"/"10/13" EMAS (ilgari contains edi).
+    if (f.floor && f.floor.trim()) {
+        const fl = f.floor.trim();
+        and.push({ OR: [{ floor: fl }, { floor: { startsWith: `${fl}/` } }] });
+    }
 
     const rooms = f.rooms ? parseInt(f.rooms, 10) : NaN;
     if (!Number.isNaN(rooms)) where.rooms = rooms;
@@ -69,5 +90,7 @@ export function buildListingWhere(f: ListingFilters): Prisma.RealtorListingWhere
             { sellerName: { contains: q, mode: "insensitive" } },
         ];
     }
+
+    if (and.length) where.AND = and;
     return where;
 }

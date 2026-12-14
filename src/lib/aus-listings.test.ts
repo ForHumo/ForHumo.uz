@@ -1,12 +1,20 @@
 import { describe, it, expect } from "vitest";
+import type { Prisma } from "@prisma/client";
 import { buildListingWhere, formatRealtorPrice } from "./aus-listings";
 
 describe("buildListingWhere", () => {
     it("filtrlarni where'ga o'giradi", () => {
         const w = buildListingWhere({ deal: "SALE", district: "Yunusobod", minPrice: "50000" });
         expect(w.dealType).toBe("SALE");
-        expect(w.district).toBe("Yunusobod");
         expect(w.price).toMatchObject({ gte: 50000 });
+        expect(Array.isArray(w.AND)).toBe(true);
+    });
+    it("tumanni UZ+RU tokenlar bilan moslaydi (scraper aralash yozadi — RU qiymat ham topilsin)", () => {
+        const w = buildListingWhere({ district: "Mirzo Ulug'bek" });
+        const and = w.AND as Prisma.RealtorListingWhereInput[];
+        const or = (and[0] as { OR: Array<Record<string, { contains?: string }>> }).OR;
+        const hasRu = or.some((c) => c.district?.contains?.includes("улугбек") || c.addressText?.contains?.includes("улугбек"));
+        expect(hasRu).toBe(true);
     });
     it("narx oralig'ini gte/lte bilan quradi", () => {
         const w = buildListingWhere({ minPrice: "100", maxPrice: "900" });
@@ -30,9 +38,11 @@ describe("buildListingWhere", () => {
         expect(buildListingWhere({ propertyType: "" }).propertyType).toBeUndefined();
         expect(buildListingWhere({ propertyType: "   " }).propertyType).toBeUndefined();
     });
-    it("qavatni contains bilan filtrlaydi", () => {
+    it("qavatni ANIQ joriy qavat bilan filtrlaydi (3 ≠ 13, 10/13)", () => {
         const w = buildListingWhere({ floor: "3" });
-        expect(w.floor).toMatchObject({ contains: "3", mode: "insensitive" });
+        const and = w.AND as Prisma.RealtorListingWhereInput[];
+        const grp = and.find((g) => Array.isArray((g as { OR?: unknown }).OR)) as { OR: unknown[] };
+        expect(grp.OR).toEqual([{ floor: "3" }, { floor: { startsWith: "3/" } }]);
     });
 });
 
