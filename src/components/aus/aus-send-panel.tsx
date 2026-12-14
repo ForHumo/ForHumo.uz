@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Send, Loader2, Check, AlertCircle, Image as ImageIcon, MapPin, FileText, Phone } from "lucide-react";
 import { AUS, AUS_LOGO_SRC } from "@/lib/aus-theme";
 import { type AusListingDTO } from "@/lib/aus-listings";
-import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
+import { AusSelect, AusSwitch, type AusOpt } from "@/components/aus/aus-ui";
 
 type Recipient = { key: string; label: string; sub?: string };
 type SendFields = { photos: boolean; location: boolean; full: boolean; phone: boolean };
@@ -75,12 +75,12 @@ export default function AusSendPanel({ listing, selectedPhotos }: { listing: Aus
         <div className="rounded-xl" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
             <div className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: `1px solid ${AUS.border}` }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/aus/telegram.png" alt="" width={18} height={18} style={{ objectFit: "contain" }} onError={(e) => { (e.currentTarget.style.display = "none"); }} />
+                <img src="/aus/telegram.svg" alt="" width={18} height={18} style={{ objectFit: "contain" }} onError={(e) => { (e.currentTarget.style.display = "none"); }} />
                 <span className="text-[14px] font-semibold">Botda yuborish</span>
             </div>
 
             <div className="p-4">
-                <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: AUS.muted }}>Nimalarni yuborish</div>
+                <div className="text-[12px] font-semibold" style={{ color: AUS.muted }}>Nimalarni yuborish</div>
                 <div className="mt-2 flex flex-col gap-1.5">
                     <Toggle icon={<ImageIcon size={15} />} label={`Rasmlar${hasPhotos ? ` (${photoCount}/${listing.photos.length})` : ""}`}
                         on={fields.photos} disabled={!hasPhotos} onToggle={() => setFields((f) => ({ ...f, photos: !f.photos }))} />
@@ -92,7 +92,7 @@ export default function AusSendPanel({ listing, selectedPhotos }: { listing: Aus
                         onToggle={() => setFields((f) => ({ ...f, phone: !f.phone }))} />
                 </div>
 
-                <div className="mt-4 text-[11px] font-semibold uppercase tracking-wide" style={{ color: AUS.muted }}>Kimga</div>
+                <div className="mt-4 text-[12px] font-semibold" style={{ color: AUS.muted }}>Kimga</div>
                 <div className="mt-2">
                     {loadingRec ? (
                         <div className="flex items-center gap-2 text-[13px]" style={{ color: AUS.muted }}><Loader2 size={14} className="animate-spin" /> Yuklanmoqda…</div>
@@ -106,15 +106,15 @@ export default function AusSendPanel({ listing, selectedPhotos }: { listing: Aus
                 {result && (
                     <div className="mt-3 flex items-center gap-2 rounded-lg px-3 py-2 text-[13px]"
                         style={result.ok
-                            ? { background: "#e3f3ea", color: AUS.sale }
-                            : { background: "#fbeae6", color: AUS.danger }}>
+                            ? { background: "rgba(60,179,126,0.14)", color: AUS.sale }
+                            : { background: AUS.dangerSoft, color: AUS.danger }}>
                         {result.ok ? <Check size={15} /> : <AlertCircle size={15} />} {result.msg}
                     </div>
                 )}
 
                 <button onClick={send} disabled={!canSend}
-                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-[15px] font-semibold transition disabled:opacity-50"
-                    style={{ background: AUS.bronze, color: "#fff" }}>
+                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-[15px] font-semibold transition hover:brightness-110 disabled:opacity-50"
+                    style={{ background: AUS.bronze, color: AUS.onBronze }}>
                     {sending ? <Loader2 size={17} className="animate-spin" /> : <><Send size={16} /> Botda yuborish</>}
                 </button>
                 {nothingSelected && <p className="mt-2 text-center text-[12px]" style={{ color: AUS.muted }}>Kamida bitta narsani tanlang.</p>}
@@ -129,9 +129,7 @@ function Toggle({ icon, label, on, disabled, onToggle }: { icon: React.ReactNode
             className="flex items-center justify-between rounded-lg px-3 py-2 text-[13px] transition disabled:opacity-40"
             style={{ background: on ? AUS.bronzeSoft : AUS.surface2, border: `1px solid ${on ? AUS.bronze : AUS.border}` }}>
             <span className="flex items-center gap-2" style={{ color: on ? AUS.bronzeDark : AUS.ink2 }}>{icon}{label}</span>
-            <span className="flex h-4 w-4 items-center justify-center rounded" style={{ background: on ? AUS.bronze : "transparent", border: on ? "none" : `1px solid ${AUS.borderStrong}` }}>
-                {on && <Check size={12} color="#fff" />}
-            </span>
+            <AusSwitch on={on} asChild />
         </button>
     );
 }

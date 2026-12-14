@@ -54,10 +54,10 @@ export default function AusLogin() {
             <link rel="stylesheet" href={AUS_FONTS_HREF} />
             {/* xira logo teksturasi */}
             <div aria-hidden className="pointer-events-none absolute inset-0"
-                style={{ backgroundImage: `url(${AUS_LOGO_SRC})`, backgroundRepeat: "repeat", backgroundSize: "150px", opacity: 0.035 }} />
+                style={{ backgroundImage: `url(${AUS_LOGO_SRC})`, backgroundRepeat: "repeat", backgroundSize: "150px", opacity: 0.05 }} />
 
             <div className="relative w-full max-w-[420px]">
-                <div className="rounded-2xl p-7 sm:p-8" style={{ background: AUS.surface, border: `1px solid ${AUS.border}`, boxShadow: "0 18px 50px -24px rgba(23,24,28,0.4)" }}>
+                <div className="rounded-2xl p-7 sm:p-8" style={{ background: AUS.surface, border: `1px solid ${AUS.border}`, boxShadow: "0 24px 60px -28px rgba(0,0,0,0.65)" }}>
                     <div className="flex flex-col items-center text-center">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={AUS_LOGO_SRC} alt="AUS" width={64} height={64} style={{ objectFit: "contain" }} />
@@ -103,14 +103,14 @@ export default function AusLogin() {
                             </Field>
 
                             {err && (
-                                <div className="rounded-lg px-3 py-2 text-[13px]" style={{ background: "#fbeae6", color: AUS.danger, border: `1px solid ${AUS.danger}33` }}>
+                                <div className="rounded-lg px-3 py-2 text-[13px]" style={{ background: AUS.dangerSoft, color: AUS.danger, border: `1px solid ${AUS.danger}33` }}>
                                     {err}
                                 </div>
                             )}
 
                             <button type="submit" disabled={loading || !username || !password}
                                 className="mt-1 flex items-center justify-center gap-2 rounded-xl py-3 text-[15px] font-semibold transition disabled:opacity-60"
-                                style={{ background: AUS.bronze, color: "#fff" }}>
+                                style={{ background: AUS.bronze, color: AUS.onBronze }}>
                                 {loading ? <Loader2 size={17} className="animate-spin" /> : <>Davom etish <ArrowRight size={17} /></>}
                             </button>
 
@@ -125,8 +125,8 @@ export default function AusLogin() {
                                 Boshqa Humo ID bilan kirsangiz tizim ochilmaydi.
                             </p>
                             <button onClick={() => signIn("google", { callbackUrl: `/${locale}/aus` })}
-                                className="flex items-center justify-center gap-2 rounded-xl py-3 text-[15px] font-semibold"
-                                style={{ background: AUS.ink, color: "#fff" }}>
+                                className="flex items-center justify-center gap-2 rounded-xl py-3 text-[15px] font-semibold transition hover:brightness-110"
+                                style={{ background: AUS.bronze, color: AUS.onBronze }}>
                                 For Humo&apos;ga Google bilan kirish <ArrowRight size={17} />
                             </button>
                             <button onClick={() => setStep("login")} className="text-[13px] underline-offset-2 hover:underline" style={{ color: AUS.muted }}>
@@ -156,7 +156,7 @@ function StepChip({ n, active, done, label }: { n: number; active: boolean; done
             <span className="flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold"
                 style={{
                     background: activeOrDone ? AUS.bronze : AUS.bronzeSoft,
-                    color: activeOrDone ? "#fff" : AUS.bronzeDark,
+                    color: activeOrDone ? AUS.onBronze : AUS.bronzeDark,
                 }}>
                 {done ? <Check size={13} /> : n}
             </span>

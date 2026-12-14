@@ -21,7 +21,7 @@ export default function PhoneCopy({ phone, muted = false }: { phone: string; mut
             <Phone size={14} style={{ color: AUS.muted }} />
             <a href={`tel:${phone}`} className="tabular-nums hover:underline" style={{ letterSpacing: "0.01em" }}>{phone}</a>
             <button type="button" onClick={copy} aria-label={done ? "Nusxalandi" : "Nusxalash"} title={done ? "Nusxalandi" : "Nusxalash"}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-black/[0.05]">
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-white/[0.06]">
                 {done ? <Check size={14} style={{ color: AUS.sale }} /> : <Copy size={14} style={{ color: AUS.muted }} />}
             </button>
         </span>

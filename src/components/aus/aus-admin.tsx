@@ -58,7 +58,7 @@ export default function AusAdmin() {
                     <p className="mt-0.5 text-[13px]" style={{ color: AUS.muted }}>{users.length} ta</p>
                 </div>
                 <button onClick={() => { setShowForm((v) => !v); setCreated(null); }}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium" style={{ background: AUS.bronze, color: "#fff" }}>
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium" style={{ background: AUS.bronze, color: AUS.onBronze }}>
                     <Plus size={15} /> Yangi
                 </button>
             </div>
@@ -76,7 +76,7 @@ export default function AusAdmin() {
                                     style={{ background: u.role === "admin" ? AUS.bronzeSoft : AUS.surface2, color: u.role === "admin" ? AUS.bronzeDark : AUS.muted }}>
                                     {ROLE_LABEL[u.role] ?? u.role}
                                 </span>
-                                {!u.active && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px]" style={{ background: "#f5e6e2", color: AUS.danger }}>o&apos;chirilgan</span>}
+                                {!u.active && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px]" style={{ background: AUS.dangerSoft, color: AUS.danger }}>o&apos;chirilgan</span>}
                             </div>
                             <div className="mt-0.5 text-[12px]" style={{ color: AUS.muted }}>
                                 {u.humoId}{u.telegramId ? " · Telegram ulangan" : ""}
@@ -134,7 +134,7 @@ function CreateForm({ onClose, onCreated }: { onClose: () => void; onCreated: (c
         <div className="mt-4 rounded-xl p-4" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
             <div className="flex items-center justify-between">
                 <span className="text-[14px] font-semibold">Yangi foydalanuvchi</span>
-                <button onClick={onClose} aria-label="Yopish" className="rounded p-1 hover:bg-black/[0.05]"><X size={16} /></button>
+                <button onClick={onClose} aria-label="Yopish" className="rounded p-1 hover:bg-white/[0.05]"><X size={16} /></button>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
@@ -160,7 +160,7 @@ function CreateForm({ onClose, onCreated }: { onClose: () => void; onCreated: (c
             </div>
             {err && <div className="mt-2 text-[12px]" style={{ color: AUS.danger }}>{err}</div>}
             <button onClick={submit} disabled={busy || !username || !humoId}
-                className="mt-3 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-[13px] font-semibold disabled:opacity-50" style={{ background: AUS.bronze, color: "#fff" }}>
+                className="mt-3 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-[13px] font-semibold disabled:opacity-50" style={{ background: AUS.bronze, color: AUS.onBronze }}>
                 {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Yaratish
             </button>
         </div>

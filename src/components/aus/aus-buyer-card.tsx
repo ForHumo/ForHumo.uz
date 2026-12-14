@@ -8,11 +8,11 @@ import PhoneCopy from "@/components/aus/phone-copy";
 
 const STAGE_COLOR: Record<string, { bg: string; fg: string }> = {
     NEW: { bg: AUS.bronzeSoft, fg: AUS.bronzeDark },
-    CONTACTED: { bg: "#e6eefc", fg: AUS.rent },
-    VIEWING: { bg: "#fdf0dc", fg: "#9a6b12" },
-    DEAL: { bg: "#e3f3ea", fg: AUS.sale },
-    CLOSED: { bg: "#e8eae6", fg: AUS.ink2 },
-    DEAD: { bg: "#f5e6e2", fg: AUS.danger },
+    CONTACTED: { bg: "rgba(111,168,206,0.16)", fg: AUS.rent },
+    VIEWING: { bg: "rgba(217,164,65,0.16)", fg: AUS.warn },
+    DEAL: { bg: "rgba(60,179,126,0.16)", fg: AUS.sale },
+    CLOSED: { bg: "rgba(223,236,230,0.10)", fg: AUS.ink2 },
+    DEAD: { bg: AUS.dangerSoft, fg: AUS.danger },
 };
 
 function initials(name: string | null, phone: string | null): string {

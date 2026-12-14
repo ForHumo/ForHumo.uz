@@ -66,7 +66,7 @@ export default function AusShell({
                         <div className="text-[12px]" style={{ color: AUS.muted }}>{ROLE_LABEL[role] ?? role}</div>
                     </div>
                     <button onClick={logout} disabled={loggingOut}
-                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[13px] font-medium transition hover:bg-black/[0.04]"
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-[13px] font-medium transition hover:bg-white/[0.05]"
                         style={{ color: AUS.ink2 }}>
                         {loggingOut ? <Loader2 size={16} className="animate-spin" /> : <LogOut size={16} />}
                         Chiqish
@@ -98,9 +98,9 @@ export default function AusShell({
 function RailLink({ item, active }: { item: NavItem; active: boolean }) {
     return (
         <Link href={item.href}
-            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] font-medium transition"
+            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] font-medium transition ${active ? "" : "hover:bg-white/[0.04]"}`}
             style={active
-                ? { background: AUS.bronzeSoft, color: AUS.bronzeDark }
+                ? { background: AUS.bronzeSoft, color: AUS.bronzeDark, boxShadow: `inset 2px 0 0 ${AUS.bronze}` }
                 : { color: AUS.ink2 }}>
             <span style={{ color: active ? AUS.bronze : AUS.muted }}>{item.icon}</span>
             {item.label}

@@ -39,7 +39,7 @@ export default function AusListingCard({ l }: { l: AusListingDTO }) {
                     </div>
                 )}
                 {isNew && (
-                    <span className="absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[11px] font-semibold" style={{ background: AUS.bronze, color: "#fff" }}>
+                    <span className="absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[11px] font-semibold" style={{ background: AUS.bronze, color: AUS.onBronze }}>
                         Yangi
                     </span>
                 )}

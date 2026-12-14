@@ -131,7 +131,7 @@ function MatchesOverlay({ buyer, onClose }: { buyer: AusBuyerDTO; onClose: () =>
     }
 
     return (
-        <div className="fixed inset-0 z-[110] flex items-end justify-center sm:items-center" style={{ background: "rgba(23,24,28,0.45)" }} onClick={onClose}>
+        <div className="fixed inset-0 z-[110] flex items-end justify-center sm:items-center" style={{ background: "rgba(0,0,0,0.62)" }} onClick={onClose}>
             <div className="flex max-h-[88vh] w-full max-w-[720px] flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl"
                 style={{ background: AUS.paper }} onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between px-5 py-4" style={{ background: AUS.surface, borderBottom: `1px solid ${AUS.border}` }}>
@@ -139,7 +139,7 @@ function MatchesOverlay({ buyer, onClose }: { buyer: AusBuyerDTO; onClose: () =>
                         <div className="text-[15px] font-semibold">{buyer.name || "Mijoz"} — mos uylar</div>
                         <div className="text-[12px]" style={{ color: AUS.muted }}>Har bir uyga bitim bosqichini belgilang</div>
                     </div>
-                    <button onClick={onClose} aria-label="Yopish" className="rounded-lg p-1.5 hover:bg-black/[0.05]"><X size={18} /></button>
+                    <button onClick={onClose} aria-label="Yopish" className="rounded-lg p-1.5 hover:bg-white/[0.05]"><X size={18} /></button>
                 </div>
 
                 <div className="min-h-0 flex-1 overflow-auto p-4">

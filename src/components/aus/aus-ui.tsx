@@ -40,12 +40,12 @@ export function AusSelect({
             </button>
             {open && (
                 <div className="absolute left-0 z-30 mt-1 max-h-64 w-full overflow-auto rounded-lg p-1"
-                    style={{ background: AUS.surface, border: `1px solid ${AUS.border}`, boxShadow: "0 12px 32px -14px rgba(23,24,28,0.45)" }}>
+                    style={{ background: AUS.elevated, border: `1px solid ${AUS.borderStrong}`, boxShadow: "0 16px 36px -16px rgba(0,0,0,0.7)" }}>
                     {options.map((o) => {
                         const active = o.value === value;
                         return (
                             <button key={o.value} type="button" onClick={() => { onChange(o.value); setOpen(false); }}
-                                className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-black/[0.04]"
+                                className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-white/[0.05]"
                                 style={{ color: active ? AUS.bronzeDark : AUS.ink2, fontWeight: active ? 600 : 400 }}>
                                 <span className="truncate">{o.label}</span>
                                 {active && <Check size={14} style={{ color: AUS.bronze }} />}
@@ -58,6 +58,47 @@ export function AusSelect({
     );
 }
 
+// Sirpanuvchi switch (yoqish/o'chirish) — AUS dizayni (native checkbox ISHLATILMAYDI).
+// `asChild` true bo'lsa faqat vizual ko'rinish (span) qaytaradi — tashqi button ichida ishlatish uchun
+// (nested <button> bo'lmasligi uchun).
+export function AusSwitch({
+    on,
+    onToggle,
+    disabled,
+    asChild = false,
+}: {
+    on: boolean;
+    onToggle?: () => void;
+    disabled?: boolean;
+    asChild?: boolean;
+}) {
+    const track = {
+        background: on ? AUS.bronze : AUS.surface2,
+        border: `1px solid ${on ? AUS.bronze : AUS.borderStrong}`,
+    } as const;
+    const knob = {
+        left: on ? 19 : 3,
+        background: AUS.ink,
+        boxShadow: "0 1px 2px rgba(0,0,0,0.45)",
+    } as const;
+    const body = (
+        <span className="relative block h-[16px] w-[16px] rounded-full transition-all" style={{ ...knob, position: "absolute", top: "50%", transform: "translateY(-50%)" }} />
+    );
+    if (asChild) {
+        return (
+            <span className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition" style={track}>
+                {body}
+            </span>
+        );
+    }
+    return (
+        <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={onToggle}
+            className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition disabled:opacity-40" style={track}>
+            {body}
+        </button>
+    );
+}
+
 export function AusSegment({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: AusOpt[] }) {
     return (
         <div className="inline-flex rounded-lg p-0.5" style={{ background: AUS.surface2, border: `1px solid ${AUS.border}` }}>
@@ -67,7 +108,7 @@ export function AusSegment({ value, onChange, options }: { value: string; onChan
                     <button key={o.value} type="button" onClick={() => onChange(o.value)}
                         className="rounded-md px-3 py-1.5 text-[13px] font-medium transition"
                         style={active
-                            ? { background: AUS.surface, color: AUS.ink, boxShadow: "0 1px 2px rgba(23,24,28,0.08)" }
+                            ? { background: AUS.elevated, color: AUS.ink, boxShadow: "0 1px 2px rgba(0,0,0,0.3)" }
                             : { color: AUS.muted }}>
                         {o.label}
                     </button>

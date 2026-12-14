@@ -89,9 +89,9 @@ export default function AusListingDetail({ id }: { id: string }) {
                                     {photos.length > 1 && (
                                         <>
                                             <button onClick={() => setView((v) => (v - 1 + photos.length) % photos.length)} aria-label="Oldingi"
-                                                className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full p-1.5" style={{ background: "rgba(255,255,255,0.85)" }}><ChevronLeft size={18} /></button>
+                                                className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full p-1.5" style={{ background: "rgba(0,0,0,0.5)", color: "#fff" }}><ChevronLeft size={18} /></button>
                                             <button onClick={() => setView((v) => (v + 1) % photos.length)} aria-label="Keyingi"
-                                                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5" style={{ background: "rgba(255,255,255,0.85)" }}><ChevronRight size={18} /></button>
+                                                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5" style={{ background: "rgba(0,0,0,0.5)", color: "#fff" }}><ChevronRight size={18} /></button>
                                         </>
                                     )}
                                 </>
@@ -111,8 +111,8 @@ export default function AusListingDetail({ id }: { id: string }) {
                                             <img src={p} alt="" className="h-full w-full cursor-pointer object-cover" onClick={() => setView(i)} />
                                             <button onClick={() => toggleSelect(i)} aria-label={sel ? "Tanlovdan olish" : "Tanlash"}
                                                 className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded"
-                                                style={{ background: sel ? AUS.bronze : "rgba(255,255,255,0.85)", border: sel ? "none" : `1px solid ${AUS.borderStrong}` }}>
-                                                {sel && <Check size={11} color="#fff" />}
+                                                style={{ background: sel ? AUS.bronze : "rgba(0,0,0,0.55)", border: sel ? "none" : `1px solid rgba(255,255,255,0.5)` }}>
+                                                {sel && <Check size={11} color={AUS.onBronze} />}
                                             </button>
                                         </div>
                                     );
@@ -148,7 +148,7 @@ export default function AusListingDetail({ id }: { id: string }) {
 
                         {l.description && (
                             <div className="mt-4">
-                                <div className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: AUS.muted }}>Tavsif</div>
+                                <div className="text-[12px] font-semibold" style={{ color: AUS.muted }}>Tavsif</div>
                                 <p className="mt-1 whitespace-pre-line text-[14px] leading-relaxed" style={{ color: AUS.ink2 }}>{l.description}</p>
                             </div>
                         )}
