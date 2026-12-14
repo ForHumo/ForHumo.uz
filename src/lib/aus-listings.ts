@@ -34,6 +34,8 @@ export function formatRealtorPrice(price: number | null | undefined, currency: s
 export interface ListingFilters {
     deal?: string | null;      // SALE | RENT
     district?: string | null;
+    propertyType?: string | null; // kvartira | uy | tijorat | yer ...
+    floor?: string | null;        // qavat (string — "3" yoki "3/9")
     minPrice?: string | null;
     maxPrice?: string | null;
     rooms?: string | null;
@@ -45,6 +47,8 @@ export function buildListingWhere(f: ListingFilters): Prisma.RealtorListingWhere
     const where: Prisma.RealtorListingWhereInput = {};
     if (f.deal === "SALE" || f.deal === "RENT") where.dealType = f.deal;
     if (f.district && f.district.trim()) where.district = f.district.trim();
+    if (f.propertyType && f.propertyType.trim()) where.propertyType = { equals: f.propertyType.trim(), mode: "insensitive" };
+    if (f.floor && f.floor.trim()) where.floor = { contains: f.floor.trim(), mode: "insensitive" };
 
     const rooms = f.rooms ? parseInt(f.rooms, 10) : NaN;
     if (!Number.isNaN(rooms)) where.rooms = rooms;

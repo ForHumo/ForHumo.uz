@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Send, Loader2, Check, AlertCircle, Image as ImageIcon, MapPin, FileText, Phone } from "lucide-react";
+import { Loader2, Check, AlertCircle, Image as ImageIcon, MapPin, FileText, Phone } from "lucide-react";
 import { AUS, AUS_LOGO_SRC } from "@/lib/aus-theme";
 import { type AusListingDTO } from "@/lib/aus-listings";
 import { AusSelect, AusSwitch, type AusOpt } from "@/components/aus/aus-ui";
@@ -75,7 +75,7 @@ export default function AusSendPanel({ listing, selectedPhotos }: { listing: Aus
         <div className="rounded-xl" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
             <div className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: `1px solid ${AUS.border}` }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/aus/telegram.svg" alt="" width={18} height={18} style={{ objectFit: "contain" }} onError={(e) => { (e.currentTarget.style.display = "none"); }} />
+                <img src="/aus/telegram.png" alt="" width={18} height={18} style={{ objectFit: "contain" }} onError={(e) => { (e.currentTarget.style.display = "none"); }} />
                 <span className="text-[14px] font-semibold">Botda yuborish</span>
             </div>
 
@@ -115,7 +115,10 @@ export default function AusSendPanel({ listing, selectedPhotos }: { listing: Aus
                 <button onClick={send} disabled={!canSend}
                     className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-[15px] font-semibold transition hover:brightness-110 disabled:opacity-50"
                     style={{ background: AUS.bronze, color: AUS.onBronze }}>
-                    {sending ? <Loader2 size={17} className="animate-spin" /> : <><Send size={16} /> Botda yuborish</>}
+                    {sending ? <Loader2 size={17} className="animate-spin" /> : <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="/aus/telegram.png" alt="" width={17} height={17} style={{ objectFit: "contain" }} /> Botda yuborish
+                    </>}
                 </button>
                 {nothingSelected && <p className="mt-2 text-center text-[12px]" style={{ color: AUS.muted }}>Kamida bitta narsani tanlang.</p>}
             </div>

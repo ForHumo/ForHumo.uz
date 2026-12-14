@@ -6,7 +6,9 @@ import { prisma } from "@/lib/prisma";
 import { requireAusAdmin } from "@/lib/aus-session";
 import { hashPassword, normalizeUsername } from "@/lib/aus-auth";
 
-const ROLES = ["manager", "dealer", "admin"];
+const PRESET_ROLES = ["manager", "dealer", "admin", "client_manager", "deal_realtor"];
+// Maxsus (custom) rol: harf (shu jumladan o'zbek), raqam, bo'sh joy, _ - ; 2-32 belgi.
+const ROLE_RE = /^[\p{L}\p{N} _-]{2,32}$/u;
 
 export async function GET() {
     const auth = await requireAusAdmin();
@@ -32,13 +34,15 @@ export async function POST(req: NextRequest) {
     const b = (body ?? {}) as Record<string, unknown>;
     const username = normalizeUsername(b.username);
     const humoId = (typeof b.humoId === "string" ? b.humoId : "").trim().toUpperCase();
-    const role = (typeof b.role === "string" ? b.role : "manager").toLowerCase();
+    const rawRole = (typeof b.role === "string" ? b.role : "manager").trim();
+    // Preset rollar slug sifatida saqlanadi (kichik harf); custom rol yozilganidek saqlanadi.
+    const role = PRESET_ROLES.includes(rawRole.toLowerCase()) ? rawRole.toLowerCase() : rawRole;
     const telegramId = typeof b.telegramId === "string" && b.telegramId.trim() ? b.telegramId.trim() : null;
     const givenPass = typeof b.password === "string" && b.password.length >= 6 ? b.password : "";
 
     if (!username) return NextResponse.json({ error: "username_invalid" }, { status: 400 });
     if (!/^UZ\d{7}$/.test(humoId)) return NextResponse.json({ error: "humoid_invalid" }, { status: 400 });
-    if (!ROLES.includes(role)) return NextResponse.json({ error: "role_invalid" }, { status: 400 });
+    if (!ROLE_RE.test(role)) return NextResponse.json({ error: "role_invalid" }, { status: 400 });
 
     const dup = await prisma.ausUser.findUnique({ where: { username }, select: { id: true } });
     if (dup) return NextResponse.json({ error: "username_taken" }, { status: 409 });

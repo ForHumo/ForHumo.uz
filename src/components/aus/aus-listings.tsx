@@ -12,10 +12,19 @@ const PAGE = 24;
 const DEAL_OPTS: AusOpt[] = [{ value: "", label: "Hammasi" }, { value: "SALE", label: "Sotuv" }, { value: "RENT", label: "Ijara" }];
 const DISTRICT_OPTS: AusOpt[] = [{ value: "", label: "Barcha tumanlar" }, ...DISTRICTS.map((d) => ({ value: d, label: d }))];
 const ROOM_OPTS: AusOpt[] = [{ value: "", label: "Xonalar" }, ...["1", "2", "3", "4", "5"].map((r) => ({ value: r, label: `${r} xona` }))];
+const TYPE_OPTS: AusOpt[] = [
+    { value: "", label: "Uy turi" },
+    { value: "kvartira", label: "Kvartira" },
+    { value: "uy", label: "Uy / Hovli" },
+    { value: "tijorat", label: "Tijorat" },
+    { value: "yer", label: "Yer uchastka" },
+];
 
 export default function AusListings() {
     const [deal, setDeal] = useState("");
     const [district, setDistrict] = useState("");
+    const [propertyType, setPropertyType] = useState("");
+    const [floor, setFloor] = useState("");
     const [rooms, setRooms] = useState("");
     const [q, setQ] = useState("");
 
@@ -30,6 +39,8 @@ export default function AusListings() {
         const params = new URLSearchParams();
         if (deal) params.set("deal", deal);
         if (district) params.set("district", district);
+        if (propertyType) params.set("propertyType", propertyType);
+        if (floor.trim()) params.set("floor", floor.trim());
         if (rooms) params.set("rooms", rooms);
         if (q.trim()) params.set("q", q.trim());
         params.set("skip", String(skip));
@@ -37,7 +48,7 @@ export default function AusListings() {
         const r = await fetch(`/api/aus/listings?${params.toString()}`);
         if (!r.ok) throw new Error("fetch");
         return (await r.json()) as { items: AusListingDTO[]; total: number; hasMore: boolean };
-    }, [deal, district, rooms, q]);
+    }, [deal, district, propertyType, floor, rooms, q]);
 
     // Filtrlar o'zgarsa (q debounce bilan) — qaytadan yuklash
     useEffect(() => {
@@ -104,7 +115,12 @@ export default function AusListings() {
             <div className="mt-3 flex flex-wrap items-center gap-2">
                 <AusSegment value={deal} onChange={setDeal} options={DEAL_OPTS} />
                 <AusSelect value={district} onChange={setDistrict} options={DISTRICT_OPTS} placeholder="Barcha tumanlar" minWidth={170} />
-                <AusSelect value={rooms} onChange={setRooms} options={ROOM_OPTS} placeholder="Xonalar" minWidth={130} />
+                <AusSelect value={propertyType} onChange={setPropertyType} options={TYPE_OPTS} placeholder="Uy turi" minWidth={140} />
+                <AusSelect value={rooms} onChange={setRooms} options={ROOM_OPTS} placeholder="Xonalar" minWidth={120} />
+                <div className="relative">
+                    <input value={floor} onChange={(e) => setFloor(e.target.value)} inputMode="numeric" placeholder="Qavat (mas: 3)"
+                        className="rounded-lg px-3 py-2 text-[13px] outline-none" style={{ background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink, width: 140 }} />
+                </div>
             </div>
 
             {/* grid */}

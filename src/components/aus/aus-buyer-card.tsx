@@ -77,7 +77,11 @@ export default function AusBuyerCard({ b, onOpenMatches }: { b: AusBuyerDTO; onO
             </div>
 
             {b.hasTelegram && (
-                <div className="mt-2 text-[11px]" style={{ color: AUS.sale }}>Botga ulangan — xabar yuborish mumkin</div>
+                <div className="mt-2 flex items-center gap-1 text-[11px]" style={{ color: AUS.sale }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/aus/telegram.png" alt="" width={12} height={12} style={{ objectFit: "contain" }} />
+                    Botga ulangan — xabar yuborish mumkin
+                </div>
             )}
         </div>
     );

@@ -19,6 +19,8 @@ export async function GET(req: NextRequest) {
     const where = buildListingWhere({
         deal: sp.get("deal"),
         district: sp.get("district"),
+        propertyType: sp.get("propertyType"),
+        floor: sp.get("floor"),
         minPrice: sp.get("minPrice"),
         maxPrice: sp.get("maxPrice"),
         rooms: sp.get("rooms"),

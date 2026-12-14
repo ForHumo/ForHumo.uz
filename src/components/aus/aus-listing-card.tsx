@@ -1,7 +1,7 @@
 "use client";
 
 import { Link } from "@/i18n/routing";
-import { MapPin, Images, Send } from "lucide-react";
+import { MapPin, Images } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY, AUS_LOGO_SRC } from "@/lib/aus-theme";
 import { type AusListingDTO, formatRealtorPrice } from "@/lib/aus-listings";
 
@@ -61,8 +61,10 @@ export default function AusListingCard({ l }: { l: AusListingDTO }) {
                 </div>
                 <div className="mt-3 flex items-center justify-between border-t pt-2.5" style={{ borderColor: AUS.border }}>
                     <span className="text-[12px]" style={{ color: AUS.muted }}>{l.propertyType || "E'lon"}</span>
-                    <span className="inline-flex items-center gap-1 text-[12px] font-medium" style={{ color: AUS.bronzeDark }}>
-                        <Send size={13} />Ko&apos;rish / yuborish
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: AUS.bronzeDark }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="/aus/telegram.png" alt="" width={14} height={14} style={{ objectFit: "contain" }} />
+                        Ko&apos;rish / yuborish
                     </span>
                 </div>
             </div>

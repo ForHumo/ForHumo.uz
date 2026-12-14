@@ -8,12 +8,22 @@ import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
 type AusUserRow = { id: string; username: string; role: string; humoId: string; telegramId: string | null; active: boolean; createdAt: string };
 type Created = { username: string; password: string; generated: boolean };
 
+const CUSTOM = "__custom__";
 const ROLE_OPTS: AusOpt[] = [
     { value: "manager", label: "Menejer" },
     { value: "dealer", label: "Diler" },
-    { value: "admin", label: "Admin" },
+    { value: "client_manager", label: "Mijoz menejeri" },
+    { value: "deal_realtor", label: "Bitim rieltori" },
+    { value: "admin", label: "Administrator" },
+    { value: CUSTOM, label: "Boshqa (qo'lda yozish)" },
 ];
-const ROLE_LABEL: Record<string, string> = { manager: "Menejer", dealer: "Diler", admin: "Admin" };
+const ROLE_LABEL: Record<string, string> = {
+    manager: "Menejer",
+    dealer: "Diler",
+    client_manager: "Mijoz menejeri",
+    deal_realtor: "Bitim rieltori",
+    admin: "Administrator",
+};
 
 export default function AusAdmin() {
     const [users, setUsers] = useState<AusUserRow[]>([]);
@@ -78,8 +88,14 @@ export default function AusAdmin() {
                                 </span>
                                 {!u.active && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px]" style={{ background: AUS.dangerSoft, color: AUS.danger }}>o&apos;chirilgan</span>}
                             </div>
-                            <div className="mt-0.5 text-[12px]" style={{ color: AUS.muted }}>
-                                {u.humoId}{u.telegramId ? " · Telegram ulangan" : ""}
+                            <div className="mt-0.5 flex items-center gap-1 text-[12px]" style={{ color: AUS.muted }}>
+                                <span>{u.humoId}</span>
+                                {u.telegramId && (
+                                    <span className="inline-flex items-center gap-1">
+                                        ·{/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img src="/aus/telegram.png" alt="" width={12} height={12} style={{ objectFit: "contain" }} /> ulangan
+                                    </span>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -93,6 +109,7 @@ function CreateForm({ onClose, onCreated }: { onClose: () => void; onCreated: (c
     const [username, setUsername] = useState("");
     const [humoId, setHumoId] = useState("");
     const [role, setRole] = useState("manager");
+    const [customRole, setCustomRole] = useState("");
     const [telegramId, setTelegramId] = useState("");
     const [password, setPassword] = useState("");
     const [busy, setBusy] = useState(false);
@@ -107,12 +124,14 @@ function CreateForm({ onClose, onCreated }: { onClose: () => void; onCreated: (c
     };
 
     async function submit() {
+        const effectiveRole = role === CUSTOM ? customRole.trim() : role;
+        if (!effectiveRole) { setErr(ERR.role_invalid); return; }
         setBusy(true); setErr("");
         try {
             const r = await fetch("/api/aus/users", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ username, humoId, role, telegramId: telegramId || undefined, password: password || undefined }),
+                body: JSON.stringify({ username, humoId, role: effectiveRole, telegramId: telegramId || undefined, password: password || undefined }),
             });
             const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; user?: { username: string }; password?: string; generated?: boolean };
             if (r.ok && d.ok && d.user) {
@@ -148,6 +167,10 @@ function CreateForm({ onClose, onCreated }: { onClose: () => void; onCreated: (c
                 <div>
                     <label className="text-[12px]" style={{ color: AUS.muted }}>Rol</label>
                     <div className="mt-1"><AusSelect value={role} onChange={setRole} options={ROLE_OPTS} minWidth={0} /></div>
+                    {role === CUSTOM && (
+                        <input value={customRole} onChange={(e) => setCustomRole(e.target.value)} placeholder="Yangi rol nomi (mas: Buxgalter)"
+                            className={`mt-2 ${inputCls}`} style={inputStyle} maxLength={32} />
+                    )}
                 </div>
                 <div>
                     <label className="text-[12px]" style={{ color: AUS.muted }}>Telegram ID (ixtiyoriy)</label>
@@ -159,7 +182,7 @@ function CreateForm({ onClose, onCreated }: { onClose: () => void; onCreated: (c
                 </div>
             </div>
             {err && <div className="mt-2 text-[12px]" style={{ color: AUS.danger }}>{err}</div>}
-            <button onClick={submit} disabled={busy || !username || !humoId}
+            <button onClick={submit} disabled={busy || !username || !humoId || (role === CUSTOM && !customRole.trim())}
                 className="mt-3 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-[13px] font-semibold disabled:opacity-50" style={{ background: AUS.bronze, color: AUS.onBronze }}>
                 {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Yaratish
             </button>

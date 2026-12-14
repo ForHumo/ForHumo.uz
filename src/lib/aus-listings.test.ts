@@ -22,6 +22,18 @@ describe("buildListingWhere", () => {
     it("xonalar sonini raqamga aylantiradi", () => {
         expect(buildListingWhere({ rooms: "3" }).rooms).toBe(3);
     });
+    it("uy turini (propertyType) katta-kichik harfga sezgirsiz solishtiradi", () => {
+        const w = buildListingWhere({ propertyType: "kvartira" });
+        expect(w.propertyType).toMatchObject({ equals: "kvartira", mode: "insensitive" });
+    });
+    it("bo'sh/Barcha uy turini e'tiborsiz qoldiradi", () => {
+        expect(buildListingWhere({ propertyType: "" }).propertyType).toBeUndefined();
+        expect(buildListingWhere({ propertyType: "   " }).propertyType).toBeUndefined();
+    });
+    it("qavatni contains bilan filtrlaydi", () => {
+        const w = buildListingWhere({ floor: "3" });
+        expect(w.floor).toMatchObject({ contains: "3", mode: "insensitive" });
+    });
 });
 
 describe("formatRealtorPrice", () => {

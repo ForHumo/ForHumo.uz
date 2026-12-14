@@ -404,3 +404,16 @@ html:not(.dark) .es-bg textarea::placeholder { color: var(--es-faint) !important
 }
 
 @keyframes aiLogoFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+
+/* AUS Realtor — AUS uslubidagi scrollbar (brauzer standart "palochka" o'rniga).
+   Shell va uning ichidagi barcha scroll yuzalariga (dropdown, ro'yxat) qo'llanadi. */
+.aus-scope { scrollbar-width: thin; scrollbar-color: rgba(201,161,94,0.40) transparent; }
+.aus-scope ::-webkit-scrollbar, .aus-scope::-webkit-scrollbar { width: 9px; height: 9px; }
+.aus-scope ::-webkit-scrollbar-track, .aus-scope::-webkit-scrollbar-track { background: transparent; }
+.aus-scope ::-webkit-scrollbar-thumb, .aus-scope::-webkit-scrollbar-thumb {
+  background: rgba(201,161,94,0.34); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box;
+}
+.aus-scope ::-webkit-scrollbar-thumb:hover, .aus-scope::-webkit-scrollbar-thumb:hover {
+  background: rgba(201,161,94,0.60); background-clip: padding-box;
+}
+.aus-scope ::-webkit-scrollbar-corner, .aus-scope::-webkit-scrollbar-corner { background: transparent; }
