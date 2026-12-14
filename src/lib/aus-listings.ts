@@ -63,7 +63,12 @@ export function buildListingWhere(f: ListingFilters): Prisma.RealtorListingWhere
         if (or.length) and.push({ OR: or });
     }
 
-    if (f.propertyType && f.propertyType.trim()) where.propertyType = { equals: f.propertyType.trim(), mode: "insensitive" };
+    // Uy turi: bitta yoki bir nechta (vergul). Katta-kichik harfga sezgirsiz.
+    if (f.propertyType && f.propertyType.trim()) {
+        const types = f.propertyType.split(",").map((s) => s.trim()).filter(Boolean);
+        if (types.length === 1) where.propertyType = { equals: types[0], mode: "insensitive" };
+        else if (types.length > 1) and.push({ OR: types.map((t) => ({ propertyType: { equals: t, mode: "insensitive" as const } })) });
+    }
 
     // Qavat: ANIQ joriy qavat. "3" => floor "3" yoki "3/9"; lekin "13"/"10/13" EMAS (ilgari contains edi).
     if (f.floor && f.floor.trim()) {
@@ -71,8 +76,12 @@ export function buildListingWhere(f: ListingFilters): Prisma.RealtorListingWhere
         and.push({ OR: [{ floor: fl }, { floor: { startsWith: `${fl}/` } }] });
     }
 
-    const rooms = f.rooms ? parseInt(f.rooms, 10) : NaN;
-    if (!Number.isNaN(rooms)) where.rooms = rooms;
+    // Xonalar: bitta yoki bir nechta (vergul).
+    if (f.rooms && f.rooms.trim()) {
+        const nums = f.rooms.split(",").map((s) => parseInt(s, 10)).filter((n) => !Number.isNaN(n));
+        if (nums.length === 1) where.rooms = nums[0];
+        else if (nums.length > 1) where.rooms = { in: nums };
+    }
 
     const min = f.minPrice ? Number(f.minPrice) : NaN;
     const max = f.maxPrice ? Number(f.maxPrice) : NaN;

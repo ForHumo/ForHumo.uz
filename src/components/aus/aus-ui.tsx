@@ -58,6 +58,71 @@ export function AusSelect({
     );
 }
 
+// Ko'p tanlanadigan dropdown (katakli) — bir nechta qiymatni belgilash. Native <select multiple> ISHLATILMAYDI.
+export function AusMultiSelect({
+    values,
+    onChange,
+    options,
+    placeholder = "Tanlang",
+    minWidth = 170,
+}: {
+    values: string[];
+    onChange: (v: string[]) => void;
+    options: AusOpt[];
+    placeholder?: string;
+    minWidth?: number;
+}) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        function h(e: MouseEvent) {
+            if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+        }
+        document.addEventListener("mousedown", h);
+        return () => document.removeEventListener("mousedown", h);
+    }, []);
+    function toggle(v: string) {
+        onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
+    }
+    const sel = options.filter((o) => values.includes(o.value));
+    const label = sel.length === 0 ? placeholder : sel.length === 1 ? sel[0].label : `${sel[0].label} +${sel.length - 1}`;
+    return (
+        <div ref={ref} className="relative" style={{ minWidth }}>
+            <button type="button" onClick={() => setOpen((o) => !o)}
+                className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-[13px]"
+                style={{ background: AUS.surface, border: `1px solid ${sel.length ? AUS.borderStrong : AUS.border}`, color: sel.length ? AUS.ink : AUS.muted }}>
+                <span className="truncate">{label}</span>
+                <ChevronDown size={14} style={{ color: AUS.muted }} />
+            </button>
+            {open && (
+                <div className="absolute left-0 z-30 mt-1 max-h-64 w-full min-w-[200px] overflow-auto rounded-lg p-1"
+                    style={{ background: AUS.elevated, border: `1px solid ${AUS.borderStrong}`, boxShadow: "0 16px 36px -16px rgba(0,0,0,0.7)" }}>
+                    {sel.length > 0 && (
+                        <button type="button" onClick={() => onChange([])}
+                            className="mb-1 w-full rounded-md px-2.5 py-1 text-left text-[12px] transition hover:bg-white/[0.05]" style={{ color: AUS.muted }}>
+                            Tozalash ({sel.length})
+                        </button>
+                    )}
+                    {options.map((o) => {
+                        const active = values.includes(o.value);
+                        return (
+                            <button key={o.value} type="button" onClick={() => toggle(o.value)}
+                                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-white/[0.05]"
+                                style={{ color: active ? AUS.ink : AUS.ink2 }}>
+                                <span className="flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded"
+                                    style={{ background: active ? AUS.bronze : "transparent", border: active ? "none" : `1px solid ${AUS.borderStrong}` }}>
+                                    {active && <Check size={11} color={AUS.onBronze} />}
+                                </span>
+                                <span className="truncate">{o.label}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
+}
+
 // Sirpanuvchi switch (yoqish/o'chirish) — AUS dizayni (native checkbox ISHLATILMAYDI).
 // `asChild` true bo'lsa faqat vizual ko'rinish (span) qaytaradi — tashqi button ichida ishlatish uchun
 // (nested <button> bo'lmasligi uchun).

@@ -38,6 +38,16 @@ describe("buildListingWhere", () => {
         expect(buildListingWhere({ propertyType: "" }).propertyType).toBeUndefined();
         expect(buildListingWhere({ propertyType: "   " }).propertyType).toBeUndefined();
     });
+    it("bir nechta uy turini (vergul) OR bilan quradi", () => {
+        const w = buildListingWhere({ propertyType: "kvartira,uy" });
+        const and = w.AND as Prisma.RealtorListingWhereInput[];
+        const grp = and.find((g) => Array.isArray((g as { OR?: unknown }).OR)) as { OR: unknown[] };
+        expect(grp.OR).toHaveLength(2);
+        expect(w.propertyType).toBeUndefined();
+    });
+    it("bir nechta xonani (vergul) in bilan quradi", () => {
+        expect(buildListingWhere({ rooms: "2,3" }).rooms).toMatchObject({ in: [2, 3] });
+    });
     it("qavatni ANIQ joriy qavat bilan filtrlaydi (3 ≠ 13, 10/13)", () => {
         const w = buildListingWhere({ floor: "3" });
         const and = w.AND as Prisma.RealtorListingWhereInput[];

@@ -1,10 +1,10 @@
 "use client";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// AUS Realtor — Google Maps JS o'rami. Xarita/Sputnik rejimi, joriy joylashuv, turli pinlar.
+// AUS Realtor — Google Maps JS o'rami. Xarita/Sputnik, joriy joylashuv, pinlar, POI filtri, fullscreen.
 // Kalit: NEXT_PUBLIC_GOOGLE_MAPS_API_KEY (brauzer). Geocoding chaqirilmaydi.
 import { useEffect, useRef, useState } from "react";
-import { Map as MapIcon, Satellite, LocateFixed, Loader2, Plus, Minus, Maximize2, Minimize2 } from "lucide-react";
+import { Map as MapIcon, Satellite, LocateFixed, Loader2, Plus, Minus, Maximize2, Minimize2, Layers, Check } from "lucide-react";
 import { AUS } from "@/lib/aus-theme";
 
 declare global {
@@ -15,18 +15,32 @@ export type AusMarkerKind = "house" | "house-dim" | "buyer" | "me";
 export type AusMarker = { id: string; lat: number; lng: number; kind: AusMarkerKind; title?: string; onClick?: () => void };
 
 const MARKER_COLOR: Record<AusMarkerKind, string> = {
-    house: "#C9A15E",      // brass
-    "house-dim": "#8A8168", // taxminiy uy (xira brass)
-    buyer: "#5B8DEF",      // ko'k — mijoz
-    me: "#34B37E",         // yashil — joriy joylashuv
+    house: "#C9A15E",
+    "house-dim": "#8A8168",
+    buyer: "#5B8DEF",
+    me: "#34B37E",
 };
 
-// Xaritani toza qilish — do'kon/park/metro/transport yozuvlari pinlarga halaqit bermasin.
-const POI_HIDE: any[] = [
-    { featureType: "poi", stylers: [{ visibility: "off" }] },
-    { featureType: "transit", stylers: [{ visibility: "off" }] },
-    { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+// POI filtri — standart holatda hamma POI (do'kon/metro/park) o'chiq; katak bilan kerakligini yoqasiz.
+const POI_FEATURES: { key: string; label: string; feature: string }[] = [
+    { key: "school", label: "Maktab / bog'cha / universitet", feature: "poi.school" },
+    { key: "transit", label: "Transport bekatlari", feature: "transit" },
+    { key: "medical", label: "Shifoxona / poliklinika", feature: "poi.medical" },
+    { key: "park", label: "Bog' / park", feature: "poi.park" },
+    { key: "worship", label: "Diniy obyekt", feature: "poi.place_of_worship" },
 ];
+
+function buildStyles(enabled: Set<string>): any[] {
+    const noIcons = { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] };
+    if (enabled.has("all")) return [noIcons]; // hamma POI ko'rinadi (Google standart)
+    const s: any[] = [
+        { featureType: "poi", stylers: [{ visibility: "off" }] },
+        { featureType: "transit", stylers: [{ visibility: "off" }] },
+        noIcons,
+    ];
+    for (const f of POI_FEATURES) if (enabled.has(f.key)) s.push({ featureType: f.feature, stylers: [{ visibility: "on" }] });
+    return s;
+}
 
 let gmapsPromise: Promise<any> | null = null;
 function loadGoogleMaps(): Promise<any> {
@@ -37,11 +51,11 @@ function loadGoogleMaps(): Promise<any> {
     gmapsPromise = new Promise((resolve, reject) => {
         if (!key) { reject(new Error("no_key")); return; }
         window.__ausGmapsCb = () => resolve(window.google.maps);
-        const s = document.createElement("script");
-        s.src = `https://maps.googleapis.com/maps/api/js?key=${key}&callback=__ausGmapsCb&language=uz&region=UZ`;
-        s.async = true; s.defer = true;
-        s.onerror = () => reject(new Error("load_error"));
-        document.head.appendChild(s);
+        const el = document.createElement("script");
+        el.src = `https://maps.googleapis.com/maps/api/js?key=${key}&callback=__ausGmapsCb&language=uz&region=UZ`;
+        el.async = true; el.defer = true;
+        el.onerror = () => reject(new Error("load_error"));
+        document.head.appendChild(el);
     });
     return gmapsPromise;
 }
@@ -67,8 +81,9 @@ export default function AusMap({
     const [sat, setSat] = useState(false);
     const [locating, setLocating] = useState(false);
     const [fullscreen, setFullscreen] = useState(false);
+    const [poiOpen, setPoiOpen] = useState(false);
+    const [poi, setPoi] = useState<Set<string>>(new Set());
 
-    // Xaritani bir marta yaratish
     useEffect(() => {
         let alive = true;
         loadGoogleMaps().then((maps) => {
@@ -82,7 +97,7 @@ export default function AusMap({
                 gestureHandling: "greedy",
                 clickableIcons: false,
                 backgroundColor: AUS.surface2,
-                styles: POI_HIDE,
+                styles: buildStyles(new Set()),
             });
             setStatus("ready");
         }).catch(() => { if (alive) setStatus("error"); });
@@ -116,7 +131,12 @@ export default function AusMap({
         else if (n === 1) { mapRef.current.setCenter({ lat: markers[0].lat, lng: markers[0].lng }); mapRef.current.setZoom(15); }
     }, [markers, status, center, zoom]);
 
-    // Fullscreen almashganda — konteyner o'lchami o'zgaradi, Google'ga resize signal + markazni saqlash
+    // POI filtri o'zgarsa — stillarni qayta qo'llash
+    useEffect(() => {
+        if (status === "ready" && mapRef.current) mapRef.current.setOptions({ styles: buildStyles(poi) });
+    }, [poi, status]);
+
+    // Fullscreen almashganda — resize + markazni saqlash
     useEffect(() => {
         if (status !== "ready" || !mapRef.current || !window.google) return;
         const c = mapRef.current.getCenter();
@@ -127,7 +147,6 @@ export default function AusMap({
         return () => clearTimeout(id);
     }, [fullscreen, status]);
 
-    // Fullscreen'da ESC bilan chiqish
     useEffect(() => {
         if (!fullscreen) return;
         const h = (e: KeyboardEvent) => { if (e.key === "Escape") setFullscreen(false); };
@@ -143,6 +162,15 @@ export default function AusMap({
     function zoomBy(d: number) {
         if (!mapRef.current) return;
         mapRef.current.setZoom((mapRef.current.getZoom() || zoom) + d);
+    }
+    function togglePoi(key: string) {
+        setPoi((prev) => {
+            const nx = new Set(prev);
+            if (key === "all") { if (nx.has("all")) nx.delete("all"); else { nx.clear(); nx.add("all"); } return nx; }
+            nx.delete("all");
+            if (nx.has(key)) nx.delete(key); else nx.add(key);
+            return nx;
+        });
     }
 
     function locateMe() {
@@ -179,7 +207,7 @@ export default function AusMap({
             className={fullscreen ? "fixed inset-0 z-[140]" : `relative overflow-hidden rounded-xl ${className || ""}`}
             style={fullscreen ? { background: AUS.surface2 } : { height, border: `1px solid ${AUS.border}`, background: AUS.surface2 }}
         >
-            <div ref={divRef} className={fullscreen ? "h-full w-full" : "h-full w-full"} />
+            <div ref={divRef} className="h-full w-full" />
             {status === "loading" && (
                 <div className="absolute inset-0 flex items-center justify-center" style={{ color: AUS.muted }}><Loader2 size={20} className="animate-spin" /></div>
             )}
@@ -194,17 +222,42 @@ export default function AusMap({
                     <Satellite size={13} /> Sputnik
                 </button>
             </div>
-            {/* Kattalashtirish / Fullscreen (o'ng-yuqori) */}
-            <div className="absolute right-3 top-3 flex flex-col gap-1.5">
-                <button onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? "Kichraytirish" : "Kattalashtirish"} title={fullscreen ? "Kichraytirish" : "Kattalashtirish"} className={ctrlBtn} style={ctrlStyle}>
-                    {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                </button>
+            {/* O'ng-yuqori: POI filtri + fullscreen */}
+            <div className="absolute right-3 top-3 flex flex-col items-end gap-1.5">
+                <div className="flex gap-1.5">
+                    <button onClick={() => setPoiOpen((v) => !v)} aria-label="Xaritada ko'rsatish" title="Xaritada nimani ko'rsatish"
+                        className={ctrlBtn} style={{ ...ctrlStyle, background: poi.size ? AUS.bronze : AUS.surface, color: poi.size ? AUS.onBronze : AUS.bronzeDark }}>
+                        <Layers size={16} />
+                    </button>
+                    <button onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? "Kichraytirish" : "Kattalashtirish"} title={fullscreen ? "Kichraytirish" : "Kattalashtirish"} className={ctrlBtn} style={ctrlStyle}>
+                        {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                    </button>
+                </div>
+                {poiOpen && (
+                    <div className="w-[230px] rounded-xl p-1.5 shadow-2xl" style={{ background: AUS.elevated, border: `1px solid ${AUS.borderStrong}` }}>
+                        <div className="px-2 py-1 text-[11px] font-semibold" style={{ color: AUS.muted }}>Xaritada ko&apos;rsatish</div>
+                        {[{ key: "all", label: "Hammasini ko'rsatish" }, ...POI_FEATURES].map((f) => {
+                            const on = poi.has(f.key);
+                            return (
+                                <button key={f.key} onClick={() => togglePoi(f.key)}
+                                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition hover:bg-white/[0.05]"
+                                    style={{ color: on ? AUS.ink : AUS.ink2 }}>
+                                    <span className="flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded"
+                                        style={{ background: on ? AUS.bronze : "transparent", border: on ? "none" : `1px solid ${AUS.borderStrong}` }}>
+                                        {on && <Check size={11} color={AUS.onBronze} />}
+                                    </span>
+                                    {f.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
             </div>
-            {/* Zoom (o'ng-past, joriy joylashuv tepasida) */}
+            {/* Zoom + joriy joylashuv (o'ng-past) */}
             <div className="absolute bottom-3 right-3 flex flex-col gap-1.5">
                 <button onClick={() => zoomBy(1)} aria-label="Yaqinlashtirish" className={ctrlBtn} style={ctrlStyle}><Plus size={16} /></button>
                 <button onClick={() => zoomBy(-1)} aria-label="Uzoqlashtirish" className={ctrlBtn} style={ctrlStyle}><Minus size={16} /></button>
-                <button onClick={locateMe} aria-label="Joriy joylashuv" title="Joriy joylashuv" className={ctrlBtn} style={{ ...ctrlStyle, color: AUS.bronzeDark }}>
+                <button onClick={locateMe} aria-label="Joriy joylashuv" title="Joriy joylashuv" className={ctrlBtn} style={ctrlStyle}>
                     {locating ? <Loader2 size={16} className="animate-spin" /> : <LocateFixed size={16} />}
                 </button>
             </div>
