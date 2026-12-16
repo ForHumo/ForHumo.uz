@@ -43,3 +43,6 @@ next-env.d.ts
 .env*.local
 .superpowers/
 .aus-admin-credentials.txt
+
+# joymee scraper chiqishi (generatsiya qilinadi, commit qilinmaydi)
+scripts/joymee-out/

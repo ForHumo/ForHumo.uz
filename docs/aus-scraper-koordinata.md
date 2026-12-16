@@ -111,3 +111,28 @@ Viloyat markazlari (misol): Samarqand `39.654, 66.959`, bular uchun radius 10–
 
 - So'rovlar orasida kichik pauza qo'y (masalan 200–500 ms), bir vaqtda 2–3 dan ko'p parallel yubormа.
 - Natijani keshlab, kunlik/haftalik re-scrape qil (koordinata kam o'zgaradi).
+
+## Tayyor skript (alohida, mustaqil — hozirgi scraper'ga tegmaydi)
+
+Yuqoridagi reja asosida ishlaydigan scraper yozib qo'yilgan. U joymee API'dan tortib,
+AUS importi kutgan **native formatli CSV** chiqaradi (koordinata bilan). Hozirgi
+Browse AI scraper'ga ham, ingest kodiga ham tegmaydi.
+
+- Sof mantiq (mapping + CSV): `src/lib/joymee-scrape.ts` (+ `src/lib/joymee-scrape.test.ts`, 15 test).
+- Runner (CLI): `scripts/joymee-scrape.mts`.
+
+Ishga tushirish:
+```bash
+npx tsx scripts/joymee-scrape.mts --deal sale --max 50      # tez sinov: 50 ta
+npx tsx scripts/joymee-scrape.mts --deal sale               # barcha sotuv e'lonlari
+npx tsx scripts/joymee-scrape.mts --deal rent --geo-only    # faqat koordinatasi borlari
+```
+Bayroqlar: `--deal sale|rent|daily`, `--max N`, `--out path.csv`, `--concurrency N`,
+`--delay MS`, `--region ID`, `--geo-only`. Chiqish: `scripts/joymee-out/joymee-<deal>.csv`
+(gitignore'da). So'ng shu CSV'ni AUS import orqali yuklang — `lat`/`lng` avtomatik o'qiladi,
+pin "aniq" bo'lib chiqadi.
+
+> Ishlash: (1) `/announcement/?deal_type=&ordering=newest&page=N` bilan id'larni yig'adi;
+> (2) har id uchun `/announcement/<id>/` — to'liq detalь + koordinata; (3) native CSV yozadi.
+> Detalь koordinatani o'zi beradi, shu sababli map-tiling shart emas (tiling faqat
+> koordinata-only bulk kerak bo'lsa alternativа).
