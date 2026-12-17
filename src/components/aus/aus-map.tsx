@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Map as MapIcon, Satellite, LocateFixed, Loader2, Plus, Minus, Maximize2, Minimize2, Layers, Check } from "lucide-react";
 import { AUS } from "@/lib/aus-theme";
+import { clusterPoints } from "@/lib/aus-cluster";
 
 declare global {
     interface Window { google?: any; __ausGmapsCb?: () => void }
@@ -65,7 +66,7 @@ function dot(maps: any, color: string, scale = 7) {
 }
 
 export default function AusMap({
-    markers, center, zoom = 12, height = 360, className, poiPreset, overlayTop, overlayCard, onFullscreenChange,
+    markers, center, zoom = 12, height = 360, className, poiPreset, overlayTop, overlayCard, onFullscreenChange, cluster = false,
 }: {
     markers: AusMarker[];
     center?: { lat: number; lng: number };
@@ -76,10 +77,12 @@ export default function AusMap({
     overlayTop?: ReactNode;  // xarita ustida (filtrlar/Humo AI) — fullscreen'da ham ko'rinadi
     overlayCard?: ReactNode; // tanlangan/hover karta — fullscreen'da ham ko'rinadi
     onFullscreenChange?: (fs: boolean) => void;
+    cluster?: boolean; // ko'p ming pinni grid-klaster bilan ko'rsatish (zoom'da bo'linadi)
 }) {
     const divRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<any>(null);
     const markerObjs = useRef<any[]>([]);
+    const allMarkers = useRef<AusMarker[]>([]);
     const meMarker = useRef<any>(null);
     const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
     const [sat, setSat] = useState(false);
@@ -109,32 +112,65 @@ export default function AusMap({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // Pinlarni sinxronlash
+    // Pinlarni sinxronlash (ixtiyoriy klasterlash — ko'p ming nuqtani ko'tarish uchun)
     useEffect(() => {
         if (status !== "ready" || !mapRef.current || !window.google) return;
         const maps = window.google.maps;
-        markerObjs.current.forEach((m) => m.setMap(null));
-        markerObjs.current = [];
-        const bounds = new maps.LatLngBounds();
-        let n = 0;
-        for (const mk of markers) {
+        const map = mapRef.current;
+
+        const clear = () => { markerObjs.current.forEach((m) => m.setMap(null)); markerObjs.current = []; };
+
+        const addPoint = (mk: AusMarker) => {
             const marker = new maps.Marker({
-                position: { lat: mk.lat, lng: mk.lng },
-                map: mapRef.current,
-                title: mk.title || "",
+                position: { lat: mk.lat, lng: mk.lng }, map, title: mk.title || "",
                 icon: dot(maps, MARKER_COLOR[mk.kind], mk.kind === "house" ? 8 : 7),
                 zIndex: mk.kind === "house" ? 100 : mk.kind === "buyer" ? 50 : 10,
             });
             if (mk.onClick) marker.addListener("click", mk.onClick);
             if (mk.onHover) marker.addListener("mouseover", mk.onHover);
             markerObjs.current.push(marker);
-            bounds.extend({ lat: mk.lat, lng: mk.lng });
-            n++;
-        }
-        if (!center && n > 1) mapRef.current.fitBounds(bounds, 60);
-        else if (center) { mapRef.current.setCenter(center); mapRef.current.setZoom(zoom); }
-        else if (n === 1) { mapRef.current.setCenter({ lat: markers[0].lat, lng: markers[0].lng }); mapRef.current.setZoom(15); }
-    }, [markers, status, center, zoom]);
+        };
+
+        const addCluster = (lat: number, lng: number, count: number) => {
+            const scale = Math.min(24, 11 + Math.log2(count) * 2.2);
+            const marker = new maps.Marker({
+                position: { lat, lng }, map,
+                icon: { path: maps.SymbolPath.CIRCLE, scale, fillColor: MARKER_COLOR.house, fillOpacity: 0.9, strokeColor: "#ffffff", strokeWeight: 2 },
+                label: { text: String(count), color: "#1b140a", fontSize: count >= 1000 ? "9px" : "11px", fontWeight: "700" },
+                zIndex: 70,
+            });
+            marker.addListener("click", () => {
+                map.setZoom(Math.min((map.getZoom() || 12) + 2, 20));
+                map.panTo({ lat, lng });
+            });
+            markerObjs.current.push(marker);
+        };
+
+        const renderClustered = () => {
+            clear();
+            const z = map.getZoom() || zoom;
+            for (const c of clusterPoints(allMarkers.current, z)) {
+                if (c.type === "point") addPoint(c.item);
+                else addCluster(c.lat, c.lng, c.count);
+            }
+        };
+
+        // Dastlabki markaz — barcha markerlarga moslash
+        const bounds = new maps.LatLngBounds();
+        let n = 0;
+        for (const mk of markers) { bounds.extend({ lat: mk.lat, lng: mk.lng }); n++; }
+        if (!center && n > 1) map.fitBounds(bounds, 60);
+        else if (center) { map.setCenter(center); map.setZoom(zoom); }
+        else if (n === 1) { map.setCenter({ lat: markers[0].lat, lng: markers[0].lng }); map.setZoom(15); }
+
+        allMarkers.current = markers;
+
+        if (!cluster) { clear(); for (const mk of markers) addPoint(mk); return; }
+
+        renderClustered();
+        const listener = map.addListener("idle", renderClustered);
+        return () => { listener.remove(); };
+    }, [markers, status, center, zoom, cluster]);
 
     // POI filtri o'zgarsa — stillarni qayta qo'llash
     useEffect(() => {

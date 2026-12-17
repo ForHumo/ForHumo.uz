@@ -1,19 +1,20 @@
 "use client";
 
-// AUS Realtor — "Xaritada ko'rish": filtrlangan e'lonlar + mijozlar xaritada pin sifatida.
+// AUS Realtor — "Xaritada ko'rish": filtrlangan koordinatali e'lonlar + mijozlar xaritada pin.
+// E'lonlar yengil `/api/aus/listings/map` endpointidan keladi (barcha koordinatali e'lon),
+// AusMap ularni grid-klaster bilan ko'rsatadi (zoom'da bo'linadi) — minglab pin qotmasin.
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "@/i18n/routing";
 import { List, Loader2, MapPin, ExternalLink, X, Phone, Users } from "lucide-react";
-import { AUS, AUS_FONT_DISPLAY, AUS_LOGO_SRC, AUS_AI_LOGO_WHITE, AUS_AI_LOGO_DARK } from "@/lib/aus-theme";
-import { type AusListingDTO } from "@/lib/aus-listings";
+import { AUS, AUS_FONT_DISPLAY, AUS_AI_LOGO_WHITE, AUS_AI_LOGO_DARK } from "@/lib/aus-theme";
+import { type AusMapPoint } from "@/lib/aus-listings";
 import { type AusBuyerDTO } from "@/lib/aus-buyers";
 import { useAusCurrency } from "@/components/aus/use-aus-currency";
 import { DISTRICTS } from "@/lib/realtor-i18n";
-import { listingGeo, geoWithJitter, districtCentroid } from "@/lib/aus-geo";
+import { geoWithJitter, districtCentroid } from "@/lib/aus-geo";
 import { AusSegment, AusMultiSelect, type AusOpt } from "@/components/aus/aus-ui";
 import AusMap, { type AusMarker } from "@/components/aus/aus-map";
 
-const FETCH_LIMIT = 400;
 const FILTER_KEYS = ["deal", "district", "propertyType", "floor", "rooms"] as const;
 
 const DEAL_OPTS: AusOpt[] = [{ value: "", label: "Hammasi" }, { value: "SALE", label: "Sotuv" }, { value: "RENT", label: "Ijara" }];
@@ -31,7 +32,7 @@ const PLACE_OPTS: AusOpt[] = [
     { value: "hammasi", label: "Hammasi" },
 ];
 
-type Active = { kind: "house"; l: AusListingDTO } | { kind: "buyer"; b: AusBuyerDTO } | null;
+type Active = { kind: "house"; l: AusMapPoint } | { kind: "buyer"; b: AusBuyerDTO } | null;
 
 type Fmt = (price: number | null | undefined, cur: string | null | undefined) => string;
 
@@ -78,25 +79,23 @@ export default function AusMapView({ initial }: { initial: Record<string, string
         return sp;
     }, [deal, district, propertyType, rooms, floor, minPrice, maxPrice]);
 
-    const [items, setItems] = useState<AusListingDTO[]>([]);
+    const [items, setItems] = useState<AusMapPoint[]>([]);
+    const [total, setTotal] = useState(0);
     const [buyers, setBuyers] = useState<AusBuyerDTO[] | null>(null);
     const [loading, setLoading] = useState(true);
     const [active, setActive] = useState<Active>(null);
 
-    // Uylarni yuklash (filtr o'zgarsa)
+    // Koordinatali e'lonlarni yuklash (filtr o'zgarsa) — yengil map endpointi
     useEffect(() => {
         let alive = true;
         setLoading(true);
         (async () => {
             try {
-                const sp = new URLSearchParams(params);
-                sp.set("skip", "0");
-                sp.set("limit", String(FETCH_LIMIT));
-                const r = await fetch(`/api/aus/listings?${sp.toString()}`);
-                const d = (await r.json()) as { items: AusListingDTO[] };
-                if (alive) setItems(d.items ?? []);
+                const r = await fetch(`/api/aus/listings/map?${params.toString()}`);
+                const d = (await r.json()) as { items: AusMapPoint[]; total: number };
+                if (alive) { setItems(d.items ?? []); setTotal(d.total ?? 0); }
             } catch {
-                if (alive) setItems([]);
+                if (alive) { setItems([]); setTotal(0); }
             } finally {
                 if (alive) setLoading(false);
             }
@@ -118,18 +117,8 @@ export default function AusMapView({ initial }: { initial: Record<string, string
         })();
     }, [placeMode, buyers]);
 
-    // Uy pinlari — nuqtasi bor (aniq yoki tuman) e'lonlar
-    const placedHouses = useMemo(() => {
-        if (placeMode === "mijozlar") return [];
-        const out: { l: AusListingDTO; lat: number; lng: number; exact: boolean }[] = [];
-        for (const l of items) {
-            const g = listingGeo(l);
-            if (!g || g.level === "city") continue;
-            const p = geoWithJitter(l.id, g);
-            out.push({ l, lat: p.lat, lng: p.lng, exact: g.level === "exact" });
-        }
-        return out;
-    }, [items, placeMode]);
+    // Uy pinlari — koordinatasi bor e'lonlar (hammasi aniq)
+    const placedHouses = useMemo(() => (placeMode === "mijozlar" ? [] : items), [items, placeMode]);
 
     // Mijoz pinlari — tuman markazida
     const placedBuyers = useMemo(() => {
@@ -147,9 +136,9 @@ export default function AusMapView({ initial }: { initial: Record<string, string
 
     const markers: AusMarker[] = useMemo(() => {
         const out: AusMarker[] = [];
-        for (const p of placedHouses) {
-            const a: Active = { kind: "house", l: p.l };
-            out.push({ id: "h-" + p.l.id, lat: p.lat, lng: p.lng, kind: p.exact ? "house" : "house-dim", title: fmt(p.l.price, p.l.currency), onClick: () => setActive(a), onHover: () => setActive(a) });
+        for (const l of placedHouses) {
+            const a: Active = { kind: "house", l };
+            out.push({ id: "h-" + l.id, lat: l.lat, lng: l.lng, kind: "house", title: fmt(l.price, l.currency), onClick: () => setActive(a), onHover: () => setActive(a) });
         }
         for (const p of placedBuyers) {
             const a: Active = { kind: "buyer", b: p.b };
@@ -247,27 +236,16 @@ export default function AusMapView({ initial }: { initial: Record<string, string
         <div className="relative rounded-xl p-3 shadow-2xl" style={{ background: AUS.paper, border: `1px solid ${AUS.borderStrong}` }}>
             <button onClick={() => setActive(null)} aria-label="Yopish" className="absolute right-2 top-2 rounded-md p-1 hover:bg-white/[0.06]" style={{ color: AUS.muted }}><X size={15} /></button>
             {active.kind === "house" ? (
-                <div className="flex gap-3">
-                    <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded-lg" style={{ background: AUS.surface2 }}>
-                        {active.l.photos?.[0] ? (
-                            <>
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={active.l.photos[0]} alt="" className="h-full w-full object-cover" />
-                                <div aria-hidden className="pointer-events-none absolute inset-0" style={{ backgroundImage: `url(${AUS_LOGO_SRC})`, backgroundRepeat: "repeat", backgroundSize: "56px", opacity: 0.13 }} />
-                            </>
-                        ) : <div className="flex h-full w-full items-center justify-center" style={{ color: AUS.muted }}><MapPin size={18} /></div>}
+                <div className="pr-4">
+                    <div className="text-[18px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>{fmt(active.l.price, active.l.currency)}</div>
+                    <div className="mt-0.5 text-[12.5px]" style={{ color: AUS.ink2 }}>
+                        {[active.l.rooms ? `${active.l.rooms} xona` : null, active.l.areaM2 ? `${active.l.areaM2} m²` : null, active.l.floor ? `${active.l.floor}-qavat` : null].filter(Boolean).join(" · ") || active.l.propertyType || "—"}
                     </div>
-                    <div className="min-w-0 flex-1 pr-4">
-                        <div className="text-[16px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>{fmt(active.l.price, active.l.currency)}</div>
-                        <div className="truncate text-[12px]" style={{ color: AUS.ink2 }}>
-                            {[active.l.rooms ? `${active.l.rooms} xona` : null, active.l.areaM2 ? `${active.l.areaM2} m²` : null, active.l.floor ? `${active.l.floor}-qavat` : null].filter(Boolean).join(" · ")}
-                        </div>
-                        <div className="truncate text-[12px]" style={{ color: AUS.muted }}>{[active.l.district, active.l.addressText].filter(Boolean).join(", ")}</div>
-                        <Link href={`/aus/uy/${active.l.id}`} target="_blank" rel="noopener noreferrer"
-                            className="mt-1.5 inline-flex items-center gap-1 text-[13px] font-medium" style={{ color: AUS.bronzeDark }}>
-                            Ochish <ExternalLink size={13} />
-                        </Link>
-                    </div>
+                    {active.l.district && <div className="truncate text-[12px]" style={{ color: AUS.muted }}>{active.l.district}</div>}
+                    <Link href={`/aus/uy/${active.l.id}`} target="_blank" rel="noopener noreferrer"
+                        className="mt-1.5 inline-flex items-center gap-1 text-[13px] font-medium" style={{ color: AUS.bronzeDark }}>
+                        Ochish <ExternalLink size={13} />
+                    </Link>
                 </div>
             ) : (
                 <div className="pr-4">
@@ -295,8 +273,8 @@ export default function AusMapView({ initial }: { initial: Record<string, string
         : placeMode === "mijozlar"
             ? `${placedBuyers.length} ta mijoz xaritada`
             : placeMode === "hammasi"
-                ? `${placedHouses.length} uy · ${placedBuyers.length} mijoz`
-                : `${placedHouses.length} ta e'lon xaritada${items.length > placedHouses.length ? ` · ${items.length - placedHouses.length} tasi joylashuvsiz` : ""}`;
+                ? `${total.toLocaleString("ru-RU")} uy · ${placedBuyers.length} mijoz`
+                : `${total.toLocaleString("ru-RU")} ta e'lon xaritada`;
 
     return (
         <div className="mx-auto max-w-[1180px] px-4 py-5 sm:px-6">
@@ -323,14 +301,13 @@ export default function AusMapView({ initial }: { initial: Record<string, string
                         <Loader2 size={22} className="animate-spin" />
                     </div>
                 ) : (
-                    <AusMap markers={markers} height={560} poiPreset={aiPoi} overlayTop={isFs ? toolbar : undefined} overlayCard={card} onFullscreenChange={setIsFs} />
+                    <AusMap markers={markers} cluster height={560} poiPreset={aiPoi} overlayTop={isFs ? toolbar : undefined} overlayCard={card} onFullscreenChange={setIsFs} />
                 )}
             </div>
 
             <p className="mt-3 text-[12px]" style={{ color: AUS.muted }}>
-                <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#C9A15E" }} /> aniq joylashuv ·{" "}
-                <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#8A8168" }} /> taxminiy (tuman markazi) ·{" "}
-                <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#5B8DEF" }} /> mijoz
+                <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#C9A15E" }} /> e&apos;lon ·{" "}
+                <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#5B8DEF" }} /> mijoz · raqamli doira — klaster (bosib yaqinlashtiring)
             </p>
         </div>
     );

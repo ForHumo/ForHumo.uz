@@ -25,6 +25,21 @@ export interface AusListingDTO {
     importedAt: string;
 }
 
+/** Xarita uchun yengil nuqta (koordinatali e'lonlar; faqat pin + tezkor karta maydonlari). */
+export interface AusMapPoint {
+    id: string;
+    lat: number;
+    lng: number;
+    dealType: string;
+    propertyType: string | null;
+    price: number | null;
+    currency: string | null;
+    rooms: number | null;
+    areaM2: number | null;
+    floor: string | null;
+    district: string | null;
+}
+
 /** Rieltor narxini ko'rsatish: y.e → "$62 000", so'm → "5 000 000 so'm", null → kelishiladi. */
 export function formatRealtorPrice(price: number | null | undefined, currency: string | null | undefined): string {
     if (price == null || Number.isNaN(price)) return "Narx kelishiladi";
