@@ -3,15 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/i18n/routing";
 import { Search, Loader2, Building2, Map as MapIcon } from "lucide-react";
-import { DISTRICTS } from "@/lib/realtor-i18n";
 import { type AusListingDTO } from "@/lib/aus-listings";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
-import { AusMultiSelect, AusSegment, type AusOpt } from "@/components/aus/aus-ui";
+import { AusMultiSelect, AusSegment, AusPriceRange, type AusOpt } from "@/components/aus/aus-ui";
+import { AusLocationFilter } from "@/components/aus/aus-location-filter";
 import AusListingCard from "@/components/aus/aus-listing-card";
 
 const PAGE = 24;
 const DEAL_OPTS: AusOpt[] = [{ value: "", label: "Hammasi" }, { value: "SALE", label: "Sotuv" }, { value: "RENT", label: "Ijara" }];
-const DISTRICT_OPTS: AusOpt[] = DISTRICTS.map((d) => ({ value: d, label: d }));
 const ROOM_OPTS: AusOpt[] = ["1", "2", "3", "4", "5"].map((r) => ({ value: r, label: `${r} xona` }));
 const TYPE_OPTS: AusOpt[] = [
     { value: "kvartira", label: "Kvartira" },
@@ -26,6 +25,8 @@ export default function AusListings() {
     const [propertyType, setPropertyType] = useState<string[]>([]);
     const [floor, setFloor] = useState("");
     const [rooms, setRooms] = useState<string[]>([]);
+    const [minPrice, setMinPrice] = useState("");
+    const [maxPrice, setMaxPrice] = useState("");
     const [q, setQ] = useState("");
 
     const [items, setItems] = useState<AusListingDTO[]>([]);
@@ -42,9 +43,11 @@ export default function AusListings() {
         if (propertyType.length) q2.propertyType = propertyType.join(",");
         if (floor.trim()) q2.floor = floor.trim();
         if (rooms.length) q2.rooms = rooms.join(",");
+        if (minPrice) q2.minPrice = minPrice;
+        if (maxPrice) q2.maxPrice = maxPrice;
         if (q.trim()) q2.q = q.trim();
         return q2;
-    }, [deal, district, propertyType, floor, rooms, q]);
+    }, [deal, district, propertyType, floor, rooms, minPrice, maxPrice, q]);
 
     const fetchPage = useCallback(async (skip: number) => {
         const params = new URLSearchParams();
@@ -53,13 +56,15 @@ export default function AusListings() {
         if (propertyType.length) params.set("propertyType", propertyType.join(","));
         if (floor.trim()) params.set("floor", floor.trim());
         if (rooms.length) params.set("rooms", rooms.join(","));
+        if (minPrice) params.set("minPrice", minPrice);
+        if (maxPrice) params.set("maxPrice", maxPrice);
         if (q.trim()) params.set("q", q.trim());
         params.set("skip", String(skip));
         params.set("limit", String(PAGE));
         const r = await fetch(`/api/aus/listings?${params.toString()}`);
         if (!r.ok) throw new Error("fetch");
         return (await r.json()) as { items: AusListingDTO[]; total: number; hasMore: boolean };
-    }, [deal, district, propertyType, floor, rooms, q]);
+    }, [deal, district, propertyType, floor, rooms, minPrice, maxPrice, q]);
 
     // Filtrlar o'zgarsa (q debounce bilan) — qaytadan yuklash
     useEffect(() => {
@@ -134,9 +139,10 @@ export default function AusListings() {
             {/* filtrlar */}
             <div className="mt-3 flex flex-wrap items-center gap-2">
                 <AusSegment value={deal} onChange={setDeal} options={DEAL_OPTS} />
-                <AusMultiSelect values={district} onChange={setDistrict} options={DISTRICT_OPTS} placeholder="Barcha tumanlar" minWidth={170} />
+                <AusLocationFilter value={district} onChange={setDistrict} />
                 <AusMultiSelect values={propertyType} onChange={setPropertyType} options={TYPE_OPTS} placeholder="Uy turi" minWidth={140} />
                 <AusMultiSelect values={rooms} onChange={setRooms} options={ROOM_OPTS} placeholder="Xonalar" minWidth={120} />
+                <AusPriceRange min={minPrice} max={maxPrice} onMin={setMinPrice} onMax={setMaxPrice} />
                 <div className="relative">
                     <input value={floor} onChange={(e) => setFloor(e.target.value)} inputMode="numeric" placeholder="Qavat (mas: 3)"
                         className="rounded-lg px-3 py-2 text-[13px] outline-none" style={{ background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink, width: 140 }} />

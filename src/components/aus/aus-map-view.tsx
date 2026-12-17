@@ -10,15 +10,14 @@ import { AUS, AUS_FONT_DISPLAY, AUS_AI_LOGO_WHITE, AUS_AI_LOGO_DARK } from "@/li
 import { type AusMapPoint } from "@/lib/aus-listings";
 import { type AusBuyerDTO } from "@/lib/aus-buyers";
 import { useAusCurrency } from "@/components/aus/use-aus-currency";
-import { DISTRICTS } from "@/lib/realtor-i18n";
 import { geoWithJitter, districtCentroid } from "@/lib/aus-geo";
-import { AusSegment, AusMultiSelect, type AusOpt } from "@/components/aus/aus-ui";
+import { AusSegment, AusMultiSelect, AusPriceRange, type AusOpt } from "@/components/aus/aus-ui";
+import { AusLocationFilter } from "@/components/aus/aus-location-filter";
 import AusMap, { type AusMarker } from "@/components/aus/aus-map";
 
 const FILTER_KEYS = ["deal", "district", "propertyType", "floor", "rooms"] as const;
 
 const DEAL_OPTS: AusOpt[] = [{ value: "", label: "Hammasi" }, { value: "SALE", label: "Sotuv" }, { value: "RENT", label: "Ijara" }];
-const DISTRICT_OPTS: AusOpt[] = DISTRICTS.map((d) => ({ value: d, label: d }));
 const ROOM_OPTS: AusOpt[] = ["1", "2", "3", "4", "5"].map((r) => ({ value: r, label: `${r} xona` }));
 const TYPE_OPTS: AusOpt[] = [
     { value: "kvartira", label: "Kvartira" },
@@ -193,42 +192,42 @@ export default function AusMapView({ initial }: { initial: Record<string, string
 
     const inputStyle = { background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink } as const;
 
-    // ── Asboblar paneli (filtrlar + joy rejimi + Humo AI) ──
+    // ── Asboblar paneli: filtrlar + joy rejimi + ixcham Humo AI (hammasi bir qatorda, Xarita/Sputnik yonida) ──
     const toolbar = (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-2">
                 <AusSegment value={deal} onChange={setDeal} options={DEAL_OPTS} />
-                <AusMultiSelect values={district} onChange={setDistrict} options={DISTRICT_OPTS} placeholder="Barcha tumanlar" minWidth={160} />
-                <AusMultiSelect values={propertyType} onChange={setPropertyType} options={TYPE_OPTS} placeholder="Uy turi" minWidth={130} />
-                <AusMultiSelect values={rooms} onChange={setRooms} options={ROOM_OPTS} placeholder="Xonalar" minWidth={115} />
+                <AusLocationFilter value={district} onChange={setDistrict} regionMinWidth={140} districtMinWidth={150} />
+                <AusMultiSelect values={propertyType} onChange={setPropertyType} options={TYPE_OPTS} placeholder="Uy turi" minWidth={118} />
+                <AusMultiSelect values={rooms} onChange={setRooms} options={ROOM_OPTS} placeholder="Xonalar" minWidth={108} />
+                <AusPriceRange min={minPrice} max={maxPrice} onMin={setMinPrice} onMax={setMaxPrice} />
                 <input value={floor} onChange={(e) => setFloor(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric"
-                    placeholder="Qavat" className="w-[88px] rounded-lg px-3 py-2 text-[13px] outline-none" style={inputStyle} />
+                    placeholder="Qavat" className="w-[84px] rounded-lg px-3 py-2 text-[13px] outline-none" style={inputStyle} />
                 <AusSegment value={placeMode} onChange={(v) => setPlaceMode(v as typeof placeMode)} options={PLACE_OPTS} />
-            </div>
-            <form onSubmit={askHumoAi}>
-                <div className="flex items-center gap-2 rounded-xl px-3 py-2"
+                {/* Humo AI — ixcham, filtrlar yonidagi bo'sh joyda */}
+                <form onSubmit={askHumoAi} className="flex min-w-[240px] flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5"
                     style={{ background: AUS.surface, border: `1px solid ${aiReply || aiErr ? AUS.bronze : AUS.borderStrong}` }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={AUS_AI_LOGO_WHITE} alt="Humo AI" width={20} height={20} className="shrink-0" style={{ objectFit: "contain" }} />
+                    <img src={AUS_AI_LOGO_WHITE} alt="Humo AI" width={18} height={18} className="shrink-0" style={{ objectFit: "contain" }} />
                     <input value={aiText} onChange={(e) => setAiText(e.target.value)} disabled={aiBusy}
-                        placeholder="Humo AI: masalan — Chilonzordan maktab yonidan 2 xona, 80000$ gacha"
-                        className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:opacity-60" style={{ color: AUS.ink }} />
+                        placeholder="Humo AI: Chilonzordan 2 xona, 80000$ gacha"
+                        className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:opacity-60" style={{ color: AUS.ink }} />
                     {anyFilter && (
-                        <button type="button" onClick={clearAll} className="shrink-0 rounded-md px-2 py-1 text-[12px]" style={{ color: AUS.muted }}>Tozalash</button>
+                        <button type="button" onClick={clearAll} className="shrink-0 rounded-md px-1.5 py-1 text-[12px]" style={{ color: AUS.muted }}>Tozalash</button>
                     )}
                     <button type="submit" disabled={aiBusy || !aiText.trim()}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold disabled:opacity-50"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-semibold disabled:opacity-50"
                         style={{ background: AUS.bronze, color: AUS.onBronze }}>
-                        {aiBusy ? <Loader2 size={15} className="animate-spin" /> : (
+                        {aiBusy ? <Loader2 size={14} className="animate-spin" /> : (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={AUS_AI_LOGO_DARK} alt="" width={16} height={16} style={{ objectFit: "contain" }} />
+                            <img src={AUS_AI_LOGO_DARK} alt="" width={15} height={15} style={{ objectFit: "contain" }} />
                         )} So&apos;rash
                     </button>
-                </div>
-                {(aiReply || aiErr) && (
-                    <p className="mt-1.5 px-1 text-[12.5px]" style={{ color: aiErr ? AUS.danger : AUS.ink2 }}>{aiErr || aiReply}</p>
-                )}
-            </form>
+                </form>
+            </div>
+            {(aiReply || aiErr) && (
+                <p className="px-1 text-[12px]" style={{ color: aiErr ? AUS.danger : AUS.ink2 }}>{aiErr || aiReply}</p>
+            )}
         </div>
     );
 

@@ -261,8 +261,8 @@ export default function AusMap({
             {status === "loading" && (
                 <div className="absolute inset-0 flex items-center justify-center" style={{ color: AUS.muted }}><Loader2 size={20} className="animate-spin" /></div>
             )}
-            {/* Yuqori qatlam: xarita-turi + POI/fullscreen + tashqi overlay (filtrlar / Humo AI) */}
-            <div className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-col gap-2">
+            {/* Yuqori qatlam: xarita-turi + filtrlar (yonida) + POI/fullscreen (o'ng) */}
+            <div className="pointer-events-none absolute inset-x-2 top-2 z-20">
                 <div className="flex items-start justify-between gap-2">
                     {/* Xarita / Sputnik */}
                     <div className="pointer-events-auto flex shrink-0 overflow-hidden rounded-lg text-[12px] font-medium shadow-lg" style={{ border: `1px solid ${AUS.border}` }}>
@@ -275,19 +275,19 @@ export default function AusMap({
                             <Satellite size={13} /> Sputnik
                         </button>
                     </div>
-                    {/* POI filtri + fullscreen */}
-                    <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-1.5">
-                        <div className="flex gap-1.5">
-                            <button onClick={() => setPoiOpen((v) => !v)} aria-label="Xaritada ko'rsatish" title="Xaritada nimani ko'rsatish"
-                                className={ctrlBtn} style={{ ...ctrlStyle, background: poi.size ? AUS.bronze : AUS.surface, color: poi.size ? AUS.onBronze : AUS.bronzeDark }}>
-                                <Layers size={16} />
-                            </button>
-                            <button onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? "Kichraytirish" : "Kattalashtirish"} title={fullscreen ? "Kichraytirish" : "Kattalashtirish"} className={ctrlBtn} style={ctrlStyle}>
-                                {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                            </button>
-                        </div>
+                    {/* Filtrlar + Humo AI — Xarita/Sputnik yonida (fullscreen'da) */}
+                    {overlayTop && <div className="pointer-events-auto min-w-0 flex-1">{overlayTop}</div>}
+                    {/* POI filtri + fullscreen (o'ng; dropdown ABSOLUTE — filtrlarni pastga surmaydi) */}
+                    <div className="pointer-events-auto relative flex shrink-0 gap-1.5">
+                        <button onClick={() => setPoiOpen((v) => !v)} aria-label="Xaritada ko'rsatish" title="Xaritada nimani ko'rsatish"
+                            className={ctrlBtn} style={{ ...ctrlStyle, background: poi.size ? AUS.bronze : AUS.surface, color: poi.size ? AUS.onBronze : AUS.bronzeDark }}>
+                            <Layers size={16} />
+                        </button>
+                        <button onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? "Kichraytirish" : "Kattalashtirish"} title={fullscreen ? "Kichraytirish" : "Kattalashtirish"} className={ctrlBtn} style={ctrlStyle}>
+                            {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                        </button>
                         {poiOpen && (
-                            <div className="w-[230px] rounded-xl p-1.5 shadow-2xl" style={{ background: AUS.elevated, border: `1px solid ${AUS.borderStrong}` }}>
+                            <div className="absolute right-0 top-full z-10 mt-1.5 w-[230px] rounded-xl p-1.5 shadow-2xl" style={{ background: AUS.elevated, border: `1px solid ${AUS.borderStrong}` }}>
                                 <div className="px-2 py-1 text-[11px] font-semibold" style={{ color: AUS.muted }}>Xaritada ko&apos;rsatish</div>
                                 {[{ key: "all", label: "Hammasini ko'rsatish" }, ...POI_FEATURES].map((f) => {
                                     const on = poi.has(f.key);
@@ -307,7 +307,6 @@ export default function AusMap({
                         )}
                     </div>
                 </div>
-                {overlayTop && <div className="pointer-events-auto">{overlayTop}</div>}
             </div>
 
             {/* Tanlangan/hover karta (fullscreen'da ham) */}

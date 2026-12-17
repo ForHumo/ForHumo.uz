@@ -164,6 +164,33 @@ export function AusSwitch({
     );
 }
 
+// Narx oralig'i — min/max (2 ta son input). Valyuta belgisi placeholder'da (joymee sotuv = $).
+export function AusPriceRange({
+    min,
+    max,
+    onMin,
+    onMax,
+    currency = "$",
+}: {
+    min: string;
+    max: string;
+    onMin: (v: string) => void;
+    onMax: (v: string) => void;
+    currency?: string;
+}) {
+    const clean = (v: string) => v.replace(/[^0-9]/g, "");
+    const style = { background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink } as const;
+    return (
+        <div className="inline-flex items-center gap-1.5">
+            <input value={min} onChange={(e) => onMin(clean(e.target.value))} inputMode="numeric"
+                placeholder={`${currency} dan`} className="w-[96px] rounded-lg px-2.5 py-2 text-[13px] outline-none" style={style} />
+            <span className="text-[13px]" style={{ color: AUS.muted }}>–</span>
+            <input value={max} onChange={(e) => onMax(clean(e.target.value))} inputMode="numeric"
+                placeholder={`${currency} gacha`} className="w-[96px] rounded-lg px-2.5 py-2 text-[13px] outline-none" style={style} />
+        </div>
+    );
+}
+
 export function AusSegment({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: AusOpt[] }) {
     return (
         <div className="inline-flex rounded-lg p-0.5" style={{ background: AUS.surface2, border: `1px solid ${AUS.border}` }}>
