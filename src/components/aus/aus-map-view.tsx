@@ -89,6 +89,7 @@ export default function AusMapView({ initial }: { initial: Record<string, string
     useEffect(() => {
         let alive = true;
         setLoading(true);
+        setActive(null); // filtr/AI o'zgarsa — ochiq (endi mos kelmaydigan) kartani yopamiz
         (async () => {
             try {
                 const r = await fetch(`/api/aus/listings/map?${params.toString()}`);
