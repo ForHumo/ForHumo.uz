@@ -5021,6 +5021,8 @@ model RealtorListing {
   photos       String[]                       // rasm URL'lari
   importedAt   DateTime  @default(now())
 
+  ausOwnerId   String?                        // shu e'lonni kiritgan AUS xodimi (AusUser.id); scraped joymee = null (ballsiz)
+
   @@index([propertyType, district])
   @@index([dealType])
 }
@@ -5049,6 +5051,8 @@ model RealtorBuyer {
   telegramChatId String? @unique            // Telegram obunachi chat id (null = CSV/Joymee); self-serve obuna
   subPaused      Boolean @default(false)    // obunani vaqtincha to'xtatgan (xabar yuborilmaydi)
   lang           String? @default("uz")     // mijoz tili: uz | ru | en
+
+  ausOwnerId     String?                    // shu mijozni kiritgan AUS xodimi (AusUser.id); scraped joymee = null (ballsiz)
 
   @@index([propertyType, district])
 }
@@ -5102,7 +5106,38 @@ model AusUser {
   createdBy    String?                           // yaratgan admin username
   createdAt    DateTime @default(now())
 
+  recruitedById String?                          // kim ishga oldi — AusUser.id (o'ziga havola); null = tog'ri (founder/eski). +1% shundan.
+  recruitedBy   AusUser?  @relation("AusRecruit", fields: [recruitedById], references: [id])
+  recruits      AusUser[] @relation("AusRecruit")
+
   @@index([active])
+}
+
+// AUS yopilgan sotuv yozuvi — maosh/komissiya shundan hisoblanadi. Kirituvchi = faqat admin (founder).
+// Stavkalar sotuv paytida AUS_RATES'dan ko'chiriladi (audit uchun o'zgarmas).
+model AusSale {
+  id               String   @id @default(cuid())
+  saleAmount       Float                          // uy sotuv narxi (misol: 50000)
+  commission       Float                          // AUS ishlab topgan komissiya = BAZA (misol: 500)
+  currency         String   @default("USD")       // USD | UZS
+
+  buyerAgentId     String                         // mijoz rieltori (AusUser.id) — 15%
+  listerAgentId    String?                        // uy rieltori (AusUser.id) — 10% (ixtiyoriy)
+  recruiterAgentId String?                        // sotuv paytida buyerAgent.recruitedById nusxasi — +1%
+
+  buyerPct         Float    @default(0.15)        // sotuv paytidagi stavka (audit; keyin o'zgarsa yangilarga)
+  listerPct        Float    @default(0.10)
+  recruiterPct     Float    @default(0.01)
+
+  listingId        String?                        // RealtorListing.id (FK'siz — e'lon prune bo'lishi mumkin)
+  buyerId          String?                        // RealtorBuyer.id (FK'siz)
+  note             String?
+  soldAt           DateTime                       // bitim yopilgan sana (oylik davr uchun)
+  createdBy        String                         // kiritgan admin username (= founder)
+  createdAt        DateTime @default(now())
+
+  @@index([soldAt])
+  @@index([buyerAgentId])
 }
 
 // ── Bozor Narxida Telegram kanal agenti (admin bot → AI matn → navbat → kanal) ──
