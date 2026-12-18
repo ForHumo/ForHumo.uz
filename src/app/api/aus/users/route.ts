@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { requireAusAdmin } from "@/lib/aus-session";
 import { hashPassword, normalizeUsername } from "@/lib/aus-auth";
+import { normalizeRecruiter } from "@/lib/aus-users";
 
 const PRESET_ROLES = ["manager", "dealer", "admin", "client_manager", "deal_realtor"];
 // Maxsus (custom) rol: harf (shu jumladan o'zbek), raqam, bo'sh joy, _ - ; 2-32 belgi.
@@ -16,7 +17,7 @@ export async function GET() {
 
     const items = await prisma.ausUser.findMany({
         orderBy: { createdAt: "asc" },
-        select: { id: true, username: true, role: true, humoId: true, telegramId: true, active: true, createdAt: true },
+        select: { id: true, username: true, role: true, humoId: true, telegramId: true, active: true, createdAt: true, recruitedById: true },
     });
     return NextResponse.json({ items });
 }
@@ -47,10 +48,14 @@ export async function POST(req: NextRequest) {
     const dup = await prisma.ausUser.findUnique({ where: { username }, select: { id: true } });
     if (dup) return NextResponse.json({ error: "username_taken" }, { status: 409 });
 
+    // Taklifchi (kim ishga oldi) — faqat mavjud AusUser id'si. Yangi xodim hali id'siz → o'ziga taklif imkonsiz.
+    const existing = await prisma.ausUser.findMany({ select: { id: true } });
+    const recruitedById = normalizeRecruiter(b.recruitedById, existing.map((e) => e.id));
+
     const generated = !givenPass;
     const password = givenPass || randomBytes(12).toString("base64url");
     const user = await prisma.ausUser.create({
-        data: { username, passwordHash: hashPassword(password), role, humoId, telegramId, active: true, createdBy: auth.username },
+        data: { username, passwordHash: hashPassword(password), role, humoId, telegramId, active: true, createdBy: auth.username, recruitedById },
         select: { id: true, username: true, role: true, humoId: true, telegramId: true, active: true },
     });
 

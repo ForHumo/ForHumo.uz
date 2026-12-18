@@ -5,7 +5,7 @@ import { Users, Plus, Loader2, ShieldAlert, Check, Copy, X } from "lucide-react"
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
 
-type AusUserRow = { id: string; username: string; role: string; humoId: string; telegramId: string | null; active: boolean; createdAt: string };
+type AusUserRow = { id: string; username: string; role: string; humoId: string; telegramId: string | null; active: boolean; createdAt: string; recruitedById: string | null };
 type Created = { username: string; password: string; generated: boolean };
 
 const CUSTOM = "__custom__";
@@ -73,7 +73,7 @@ export default function AusAdmin() {
                 </button>
             </div>
 
-            {showForm && <CreateForm onClose={() => setShowForm(false)} onCreated={(c) => { setCreated(c); setShowForm(false); load(); }} />}
+            {showForm && <CreateForm users={users} onClose={() => setShowForm(false)} onCreated={(c) => { setCreated(c); setShowForm(false); load(); }} />}
             {created && <CredentialBox created={created} onDismiss={() => setCreated(null)} />}
 
             <div className="mt-4 overflow-hidden rounded-xl" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
@@ -105,15 +105,21 @@ export default function AusAdmin() {
     );
 }
 
-function CreateForm({ onClose, onCreated }: { onClose: () => void; onCreated: (c: Created) => void }) {
+function CreateForm({ users, onClose, onCreated }: { users: AusUserRow[]; onClose: () => void; onCreated: (c: Created) => void }) {
     const [username, setUsername] = useState("");
     const [humoId, setHumoId] = useState("");
     const [role, setRole] = useState("manager");
     const [customRole, setCustomRole] = useState("");
     const [telegramId, setTelegramId] = useState("");
+    const [recruitedById, setRecruitedById] = useState("");
     const [password, setPassword] = useState("");
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
+
+    const RECRUITER_OPTS: AusOpt[] = [
+        { value: "", label: "— yo'q —" },
+        ...users.map((u) => ({ value: u.id, label: `@${u.username}` })),
+    ];
 
     const ERR: Record<string, string> = {
         username_invalid: "Username yaroqsiz (kichik harf, raqam, . _ -).",
@@ -131,7 +137,7 @@ function CreateForm({ onClose, onCreated }: { onClose: () => void; onCreated: (c
             const r = await fetch("/api/aus/users", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ username, humoId, role: effectiveRole, telegramId: telegramId || undefined, password: password || undefined }),
+                body: JSON.stringify({ username, humoId, role: effectiveRole, telegramId: telegramId || undefined, recruitedById: recruitedById || undefined, password: password || undefined }),
             });
             const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; user?: { username: string }; password?: string; generated?: boolean };
             if (r.ok && d.ok && d.user) {
@@ -175,6 +181,10 @@ function CreateForm({ onClose, onCreated }: { onClose: () => void; onCreated: (c
                 <div>
                     <label className="text-[12px]" style={{ color: AUS.muted }}>Telegram ID (ixtiyoriy)</label>
                     <input value={telegramId} onChange={(e) => setTelegramId(e.target.value)} placeholder="o'ziga yuborish uchun" className={`mt-1 ${inputCls}`} style={inputStyle} />
+                </div>
+                <div>
+                    <label className="text-[12px]" style={{ color: AUS.muted }}>Kim taklif qildi (ixtiyoriy)</label>
+                    <div className="mt-1"><AusSelect value={recruitedById} onChange={setRecruitedById} options={RECRUITER_OPTS} minWidth={0} /></div>
                 </div>
                 <div className="sm:col-span-2">
                     <label className="text-[12px]" style={{ color: AUS.muted }}>Parol (bo&apos;sh qoldirsangiz avtomatik yaratiladi)</label>
