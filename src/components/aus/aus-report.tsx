@@ -11,6 +11,7 @@ import LeaderboardRow from "@/components/aus/report/leaderboard-rows";
 import TransparencyBars from "@/components/aus/report/transparency-bars";
 import WorkerCardModal from "@/components/aus/report/worker-card-modal";
 import AiPanel from "@/components/aus/report/ai-panel";
+import PayAdmin from "@/components/aus/report/pay-admin";
 import { HBar, Panel, type Leaderboard, type Trend } from "@/components/aus/report/shared";
 
 type Report = {
@@ -69,6 +70,7 @@ export default function AusReport() {
     const [lb, setLb] = useState<Leaderboard | null>(null);
     const [trend, setTrend] = useState<Trend>([]);
     const [openUid, setOpenUid] = useState<string | null>(null);
+    const [payTick, setPayTick] = useState(0); // sotuv/sozlama o'zgarsa maoshlar qayta yuklanadi
     const reqId = useRef(0);
     const [lbLoading, setLbLoading] = useState(true);
     const [showSale, setShowSale] = useState(false);
@@ -118,6 +120,7 @@ export default function AusReport() {
     }, [preset, loadLb]);
 
     const closeCard = useCallback(() => setOpenUid(null), []);
+    const refreshPay = useCallback(() => { setPayTick((n) => n + 1); loadLb(true); }, [loadLb]);
 
     if (loading) {
         return <div className="flex items-center justify-center py-28" style={{ color: AUS.muted }}><Loader2 size={24} className="animate-spin" /></div>;
@@ -192,6 +195,8 @@ export default function AusReport() {
                 <AiPanel key={period} period={period} />
             </div>
 
+            {lb?.isAdmin && <PayAdmin refreshKey={payTick} onConfigSaved={refreshPay} />}
+
             <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 <Kpi icon={<Building2 size={13} />} label="Jami e'lonlar" value={data.listings.total} />
                 <Kpi icon={<Building2 size={13} />} label="Sotuv" value={data.listings.sale} color={AUS.sale} />
@@ -221,7 +226,7 @@ export default function AusReport() {
                 <AusSaleForm
                     workers={workers}
                     onClose={() => setShowSale(false)}
-                    onSaved={() => { setShowSale(false); loadLb(); }}
+                    onSaved={() => { setShowSale(false); refreshPay(); }}
                 />
             )}
         </div>

@@ -2,11 +2,13 @@
 
 // AUS Realtor — yangi sotuv kiritish formasi (modal). FAQAT admin ko'radi/ishlatadi.
 // Taqsimot "taxminiy" — haqiqiy recruiterAgentni (mijoz rieltorining taklifchisi) server hal qiladi.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X, Loader2, Save } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
 import { formatAusPrice, type AusCur } from "@/lib/aus-currency";
+import { AUS_RATES } from "@/lib/aus-commission";
+import type { PayConfig } from "@/lib/aus-pay";
 
 type WorkerLite = { uid: string; username: string; displayName: string };
 
@@ -38,14 +40,26 @@ export default function AusSaleForm({
     const [note, setNote] = useState("");
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
+    const [rates, setRates] = useState<{ buyer: number; lister: number; recruiter: number }>(AUS_RATES);
+
+    // Admin sozlamasidagi joriy stavkalar — server ham sotuvga aynan shularni yozadi.
+    useEffect(() => {
+        let alive = true;
+        fetch("/api/aus/pay-config")
+            .then((r) => (r.ok ? (r.json() as Promise<PayConfig>) : null))
+            .then((c) => { if (alive && c) setRates({ buyer: c.buyerRate, lister: c.listerRate, recruiter: c.recruiterRate }); })
+            .catch(() => {});
+        return () => { alive = false; };
+    }, []);
+    const pct = (n: number) => `${Math.round(n * 10000) / 100}%`;
 
     const buyerOpts: AusOpt[] = workers.map((w) => ({ value: w.uid, label: `${w.displayName} (@${w.username})` }));
     const listerOpts: AusOpt[] = [{ value: "", label: "— yo'q —" }, ...buyerOpts];
 
     const comm = Number(commission) || 0;
-    const buyerCut = comm * 0.15;
-    const listerCut = listerAgentId ? comm * 0.1 : 0;
-    const recrCut = comm * 0.01;
+    const buyerCut = comm * rates.buyer;
+    const listerCut = listerAgentId ? comm * rates.lister : 0;
+    const recrCut = comm * rates.recruiter;
     const ausCut = comm - buyerCut - listerCut - recrCut;
 
     const ERR: Record<string, string> = {
@@ -136,11 +150,11 @@ export default function AusSaleForm({
                         <input type="date" value={soldAt} onChange={(e) => setSoldAt(e.target.value)} className={`mt-1 ${inputCls}`} style={inputStyle} />
                     </div>
                     <div>
-                        <label className={labelCls} style={{ color: AUS.muted }}>Mijoz rieltori (15%)</label>
+                        <label className={labelCls} style={{ color: AUS.muted }}>Mijoz rieltori ({pct(rates.buyer)})</label>
                         <div className="mt-1"><AusSelect value={buyerAgentId} onChange={setBuyerAgentId} options={buyerOpts} placeholder="Xodim tanlang" minWidth={0} /></div>
                     </div>
                     <div>
-                        <label className={labelCls} style={{ color: AUS.muted }}>Uy rieltori (10%, ixtiyoriy)</label>
+                        <label className={labelCls} style={{ color: AUS.muted }}>Uy rieltori ({pct(rates.lister)}, ixtiyoriy)</label>
                         <div className="mt-1"><AusSelect value={listerAgentId} onChange={setListerAgentId} options={listerOpts} minWidth={0} /></div>
                     </div>
                     <div className="sm:col-span-2">
@@ -151,7 +165,7 @@ export default function AusSaleForm({
 
                 <div className="mt-3 rounded-lg px-3 py-2 text-[12px] leading-relaxed" style={{ background: AUS.surface2, border: `1px solid ${AUS.border}`, color: AUS.ink2 }}>
                     <span style={{ color: AUS.muted }}>Taqsimot (taxminiy): </span>
-                    Mijoz rieltori {formatAusPrice(buyerCut, currency)} · Uy rieltori {listerAgentId ? formatAusPrice(listerCut, currency) : "—"} · Taklif +1% {formatAusPrice(recrCut, currency)} · AUS {formatAusPrice(ausCut, currency)}
+                    Mijoz rieltori {formatAusPrice(buyerCut, currency)} · Uy rieltori {listerAgentId ? formatAusPrice(listerCut, currency) : "—"} · Taklif +{pct(rates.recruiter)} {formatAusPrice(recrCut, currency)} · AUS {formatAusPrice(ausCut, currency)}
                 </div>
 
                 {err && <div className="mt-2 text-[12px]" style={{ color: AUS.danger }}>{err}</div>}
