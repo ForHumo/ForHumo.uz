@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildSendPlan, eligibleRecipients, type PlanListing } from "./aus-send";
+import { buildSendPlan, eligibleRecipients, parseRecipientKey, type PlanListing } from "./aus-send";
 
 const base: PlanListing = {
     photos: ["a", "b", "c"], lat: null, lng: null, price: 62000, currency: "y.e", dealType: "SALE",
@@ -47,5 +47,21 @@ describe("eligibleRecipients", () => {
     it("self telegramId yo'q bo'lsa self chiqmaydi", () => {
         const r = eligibleRecipients([], [], { username: "me", telegramId: null });
         expect(r).toEqual([]);
+    });
+});
+
+describe("parseRecipientKey", () => {
+    it("self/agent/buyer ajratadi", () => {
+        expect(parseRecipientKey("self:12345")).toEqual({ kind: "SELF", ref: "12345" });
+        expect(parseRecipientKey("agent:ckxyz")).toEqual({ kind: "AGENT", ref: "ckxyz" });
+        expect(parseRecipientKey("buyer:ckabc")).toEqual({ kind: "BUYER", ref: "ckabc" });
+    });
+    it("ref ichida ':' bo'lsa saqlanadi", () => {
+        expect(parseRecipientKey("self:a:b")).toEqual({ kind: "SELF", ref: "a:b" });
+    });
+    it("noto'g'ri → null", () => {
+        expect(parseRecipientKey("x:1")).toBeNull();
+        expect(parseRecipientKey("agent:")).toBeNull();
+        expect(parseRecipientKey("")).toBeNull();
     });
 });

@@ -81,3 +81,16 @@ export function eligibleRecipients(agents: RecipientAgent[], buyers: RecipientBu
     for (const b of buyers) if (b.telegramChatId) out.push({ key: `buyer:${b.id}`, label: b.name || "Mijoz", sub: "Mijoz", chatId: b.telegramChatId });
     return out;
 }
+
+
+// Qabul qiluvchi kaliti ("self:<tgId>" | "agent:<id>" | "buyer:<id>") → tur + id (faoliyat jurnali uchun).
+export type RecipientKind = "SELF" | "AGENT" | "BUYER";
+const RECIPIENT_KINDS = new Map<string, RecipientKind>([["self", "SELF"], ["agent", "AGENT"], ["buyer", "BUYER"]]);
+
+export function parseRecipientKey(key: string): { kind: RecipientKind; ref: string } | null {
+    const i = key.indexOf(":");
+    if (i < 0) return null;
+    const kind = RECIPIENT_KINDS.get(key.slice(0, i));
+    const ref = key.slice(i + 1);
+    return kind && ref ? { kind, ref } : null;
+}

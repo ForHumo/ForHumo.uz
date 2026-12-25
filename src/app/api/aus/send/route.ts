@@ -1,10 +1,11 @@
 // AUS Realtor — tanlangan e'lonni botda qabul qiluvchiga yuboradi. RealtorListing TEGILMAYDI.
 // Qabul qiluvchi SERVER tomonda qayta hisoblanadi — mijoz ixtiyoriy chatId/noma'lum qabul qiluvchi yubora olmaydi.
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAusAuth } from "@/lib/aus-session";
-import { buildSendPlan, eligibleRecipients, type PlanListing, type SendFields } from "@/lib/aus-send";
+import { buildSendPlan, eligibleRecipients, parseRecipientKey, type PlanListing, type SendFields } from "@/lib/aus-send";
 import { sendListingSelection } from "@/lib/realtor-bot";
+import { logActivity } from "@/lib/aus-activity";
 
 export async function POST(req: NextRequest) {
     const auth = await requireAusAuth();
@@ -45,6 +46,20 @@ export async function POST(req: NextRequest) {
     const plan = buildSendPlan(listing as unknown as PlanListing, fields, photoIndexes);
     const ok = await sendListingSelection(target.chatId, plan);
     if (!ok) return NextResponse.json({ error: "send_failed" }, { status: 502 });
+
+    // Hisobot uchun avtomatik yozuv — javobdan keyin, xatosi yuborishga ta'sir qilmaydi.
+    const rec = parseRecipientKey(recipientKey);
+    after(() =>
+        logActivity({
+            ausUserId: auth.uid,
+            type: "SEND",
+            listingId,
+            buyerId: rec?.kind === "BUYER" ? rec.ref : null,
+            recipientKind: rec?.kind ?? null,
+            recipientRef: rec?.ref ?? null,
+            meta: fields,
+        }),
+    );
 
     return NextResponse.json({ ok: true });
 }
