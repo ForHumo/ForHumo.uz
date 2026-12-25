@@ -107,6 +107,16 @@ describe("buildPayoutRows", () => {
     });
     expect(r).toMatchObject({ base: 1, commission: 2, bonus: 3, total: 6, status: "PAID", paidAt });
   });
+  test("to'langandan keyin kiritilgan sotuv ulushi alohida ko'rsatiladi (jim yo'qolmaydi)", () => {
+    const paidAt = new Date("2026-12-10T00:00:00Z");
+    const s = { ...sale, commission: 1000000, currency: "UZS", buyerAgentId: "a" };
+    const [r] = buildPayoutRows({
+      ...base, activeUids: ["a"],
+      sales: [{ ...s, createdAt: new Date("2026-12-05T00:00:00Z") }, { ...s, createdAt: new Date("2026-12-12T00:00:00Z") }],
+      paid: { a: { base: 0, commission: 150000, bonus: 0, total: 150000, paidAt } },
+    });
+    expect(r).toMatchObject({ total: 150000, lateCommission: 150000 });
+  });
   test("ishdan chiqqan xodim: topgan ulushi chiqadi, lekin baza va bonussiz", () => {
     const rows = buildPayoutRows({ ...base, activeUids: ["a"], sales: [{ ...sale, commission: 500, currency: "USD", buyerAgentId: "x" }] });
     expect(rows.find((r) => r.uid === "x")).toMatchObject({ base: 0, commission: 900000, bonus: 0, total: 900000 });

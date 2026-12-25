@@ -156,6 +156,7 @@ export interface PaySale {
   buyerAgentId: string;
   listerAgentId: string | null;
   recruiterAgentId: string | null;
+  createdAt?: Date;
 }
 
 /** Bitim qatnashchilari (mijoz + uy rieltori): har biriga bitim komissiyasi va 1 sotuv. */
@@ -183,7 +184,11 @@ export function rankWorkers(activeUids: string[], sales: PaySale[], rate: number
 }
 
 export interface PaidSnapshot { base: number; commission: number; bonus: number; total: number; paidAt: Date | null }
-export interface PayoutRow extends PaidSnapshot { uid: string; status: "PENDING" | "PAID" }
+export interface PayoutRow extends PaidSnapshot {
+  uid: string;
+  status: "PENDING" | "PAID";
+  lateCommission: number; // to'langandan KEYIN shu oyga kiritilgan sotuvlardan ulush — total'ga kirmagan
+}
 
 /**
  * Oy bo'yicha maoshlar (so'mda). To'langan yozuv saqlangan holicha qaytadi — qayta hisoblanmaydi.
@@ -198,14 +203,17 @@ export function buildPayoutRows(input: {
   priorYearPaid: Record<string, number>;
 }): PayoutRow[] {
   const { activeUids, sales, rate, config, paid, priorYearPaid } = input;
-  const earned = aggregateSalaries(
-    sales.map((s) => ({ ...s, commission: convertAusPrice(s.commission, s.currency, config.currency, rate) ?? 0 })),
-  );
+  const inUzs = sales.map((s) => ({ ...s, commission: convertAusPrice(s.commission, s.currency, config.currency, rate) ?? 0 }));
+  const earned = aggregateSalaries(inUzs);
   const ranks = rankWorkers(activeUids, sales, rate, [config.bonus1, config.bonus2, config.bonus3]);
   const active = new Set(activeUids);
 
   return [...new Set([...activeUids, ...Object.keys(earned), ...Object.keys(paid)])].map((uid) => {
-    if (paid[uid]) return { uid, ...paid[uid], status: "PAID" as const };
+    const snap = paid[uid];
+    if (snap) {
+      const late = snap.paidAt ? inUzs.filter((s) => s.createdAt && s.createdAt > snap.paidAt!) : [];
+      return { uid, ...snap, status: "PAID" as const, lateCommission: Math.round(aggregateSalaries(late)[uid] ?? 0) };
+    }
     const pay = computePayout({
       base: active.has(uid) ? config.baseSalary : 0,
       commission: Math.round(earned[uid] ?? 0),
@@ -213,6 +221,6 @@ export function buildPayoutRows(input: {
       annualCap: config.annualCap,
       priorYearPaid: priorYearPaid[uid] ?? 0,
     });
-    return { uid, ...pay, status: "PENDING" as const, paidAt: null };
+    return { uid, ...pay, status: "PENDING" as const, paidAt: null, lateCommission: 0 };
   });
 }

@@ -23,6 +23,7 @@ export async function GET(req: Request) {
             commissionUsd: Math.round(r.commission.usd * 100) / 100,
             bonusUzs: r.bonusUzs,
         })),
+        ";", // ru/uz Windows'da Excel ajratkichi nuqtali vergul — vergul bo'lsa hammasi bitta ustunga tushadi
     );
     // Excel UTF-8'ni BOM orqali taniydi. range.key tekshirilgan qiymat — fayl nomiga xavfsiz.
     return new NextResponse("\ufeff" + csv, {

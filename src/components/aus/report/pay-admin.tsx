@@ -111,6 +111,12 @@ function PayoutList({ refreshKey }: { refreshKey: number }) {
                                     ) : null}
                                 </div>
                             </div>
+                            {r.lateCommission > 0 && (
+                                <p className="mt-2 flex items-start gap-1.5 text-[12px]" style={{ color: AUS.warn }}>
+                                    <AlertTriangle size={14} className="mt-px shrink-0" />
+                                    To&apos;langandan keyin shu oyga yana sotuv kiritilgan: {uzs(r.lateCommission)} ulush bu summaga kirmagan.
+                                </p>
+                            )}
                             {confirmUid === r.uid && r.status === "PENDING" && (
                                 <div className="mt-2.5 rounded-lg px-3 py-2.5 text-[12px]" style={{ background: AUS.surface2, border: `1px solid ${AUS.border}`, color: AUS.ink2 }}>
                                     {!data.ended && (

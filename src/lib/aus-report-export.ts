@@ -13,17 +13,22 @@ export interface ReportCsvRow {
 
 const HEADER = ["Ism", "Login", "Rol", "Yuborishlar", "Qo'ng'iroqlar", "Sotuvlar", "Komissiya (so'm)", "Komissiya ($)", "Bonus (so'm)"];
 
-function csvCell(v: string | number): string {
+type Delimiter = "," | ";";
+
+function csvCell(v: string | number, sep: Delimiter): string {
   // Matn = + - @ bilan boshlansa Excel uni formula deb bajaradi — oldiga ' qo'yiladi.
-  const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const safe = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);
+  // ";" ajratkichli Excel (ru/uz) kasrni vergul bilan kutadi — "12.5" ni sana deb o'qib yuboradi.
+  const s = typeof v === "number" && sep === ";" ? safe.replace(".", ",") : safe;
+  return s.includes(sep) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function toCsv(rows: ReportCsvRow[]): string {
+/** sep: standart "," ; ru/uz sozlamali Excel uchun ";". */
+export function toCsv(rows: ReportCsvRow[], sep: Delimiter = ","): string {
   return [
     HEADER,
     ...rows.map((r) => [r.displayName, r.username, r.role, r.sends, r.calls, r.salesCount, r.commissionUzs, r.commissionUsd, r.bonusUzs]),
   ]
-    .map((cells) => cells.map(csvCell).join(","))
+    .map((cells) => cells.map((c) => csvCell(c, sep)).join(sep))
     .join("\r\n");
 }

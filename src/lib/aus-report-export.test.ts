@@ -12,6 +12,10 @@ describe("toCsv", () => {
   test("bo'sh ro'yxat → faqat sarlavha", () => {
     expect(toCsv([]).split("\r\n").length).toBe(1);
   });
+  test("nuqtali vergul rejimi (ru/uz Excel): kasr vergul bilan, ichidagi ; qo'shtirnoqda", () => {
+    const line = toCsv([{ ...row, displayName: "Ali; V.", commissionUsd: 12.5 }], ";").split("\r\n")[1];
+    expect(line).toBe('"Ali; V.";ali;dealer;5;0;2;0;12,5;1000000');
+  });
   test("ichki qo'shtirnoq ikkilanadi", () => {
     expect(toCsv([{ ...row, displayName: 'Ali "Aka"' }])).toContain('"Ali ""Aka"""');
   });
