@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type MutableRefObject } from "react";
 import type { AdminProduct } from "@/lib/zayler/admin";
 import { CATEGORIES, som } from "@/lib/zayler/catalog";
 import { guessCars } from "@/lib/zayler/cars";
+import type { Tariff } from "@/lib/zayler/delivery";
 import type { Banner, ImportItem, ProductInput } from "@/lib/zayler/product";
 import type { TemplateColumn } from "@/lib/zayler/uzum-file";
 import { CarPicker } from "./garage";
@@ -11,11 +12,11 @@ import { Icon } from "./icons";
 import { Go, Pic, Suggest } from "./kit";
 import { api, buzz, fitUpload } from "./telegram";
 
-type Data = { products: AdminProduct[]; banners: Banner[]; uzumKey: boolean; template: { date: string; columns: TemplateColumn[]; countries: string[] } | null };
+type Data = { products: AdminProduct[]; banners: Banner[]; tariff: Tariff; uzumKey: boolean; template: { date: string; columns: TemplateColumn[]; countries: string[] } | null };
 type Ctx = { say: (t: string) => void; oops: (e: unknown) => void; changed: () => void };
 const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const EMPTY: ProductInput = { article: "", name: "", note: "", brand: "", category: "boshqa", cars: [], specs: [], price: 0, stock: null, images: [], cutout: false, uzumUrl: null, active: true };
-const TABS = [["tovar", "Tovarlar"], ["banner", "Bannerlar"], ["fayl", "Uzum fayli"]] as const;
+const TABS = [["tovar", "Tovarlar"], ["banner", "Banner"], ["yol", "Yetkazish"], ["fayl", "Uzum"]] as const;
 
 async function upload(f: File): Promise<{ url: string; cutout: boolean }> {
     const body = new FormData();
@@ -53,6 +54,7 @@ export function AdminPanel({ say, oops, changed, backRef }: Ctx & { backRef: Mut
             {list.length > 100 && <p className="s">Yana {list.length - 100} ta. Qidiruvdan foydalaning.</p>}
         </>}
         {tab === "banner" && <Banners start={d.banners} say={say} oops={oops} onSaved={(banners) => { setD({ ...d, banners }); changed(); }} />}
+        {tab === "yol" && <Delivery start={d.tariff} say={say} oops={oops} onSaved={(tariff) => setD({ ...d, tariff })} />}
         {tab === "fayl" && <Import tpl={d.template} uzumKey={d.uzumKey} have={new Set(d.products.map((p) => p.article))} say={say} oops={oops} onSaved={() => { changed(); setTab("tovar"); load().catch(oops); }} />}
     </>;
 }
@@ -137,6 +139,28 @@ function Banners({ start, say, oops, onSaved }: { start: Banner[]; onSaved: (b: 
         </div>)}
         {list.length < 10 && <button className="btn g wide" style={{ margin: "14px 0" }} onClick={() => setList((l) => [...l, { id: `b${Date.now().toString(36)}`, image: null, title: "", text: "", link: "", active: true }])}><Icon n="plus" />Banner qo&apos;shish</button>}
         {(list.length > 0 || start.length > 0) && <Go wide onGo={save}>Saqlash</Go>}
+    </>;
+}
+
+function Delivery({ start, say, oops, onSaved }: { start: Tariff; onSaved: (t: Tariff) => void } & Omit<Ctx, "changed">) {
+    const [v, setV] = useState({ base: String(start.base), baseKm: String(start.baseKm), perKm: String(start.perKm), maxKm: String(start.maxKm) });
+    const field = (k: keyof Tariff, label: string) => <Field label={label} value={v[k]} inputMode="numeric" maxLength={7} onChange={(x) => setV({ ...v, [k]: x.replace(/\D/g, "") })} />;
+    const n = (s: string) => (s ? Number(s) : NaN), at = 10;
+    const sample = Math.ceil((n(v.base) + Math.max(0, at - n(v.baseKm)) * n(v.perKm)) / 1000) * 1000;
+    const save = async () => {
+        try {
+            const r = await api<{ tariff: Tariff }>("admin", { ...json({ base: n(v.base), baseKm: n(v.baseKm), perKm: n(v.perKm), maxKm: n(v.maxKm) }), method: "PUT" });
+            onSaved(r.tariff); buzz("success"); say("Yetkazish narxi saqlandi");
+        } catch (e) { oops(e); }
+    };
+    return <>
+        <p className="s" style={{ marginBottom: 6 }}>Kuryer narxi yetkazish joyimizdan mijozgacha bo&apos;lgan yo&apos;l bo&apos;yicha hisoblanadi. Viloyatga pochta haqini mijoz o&apos;zi to&apos;laydi.</p>
+        {field("base", "Boshlang'ich narx, so'm")}
+        {field("baseKm", "Shu narxga kiradigan masofa, km")}
+        {field("perKm", "Keyingi har km, so'm")}
+        {field("maxKm", "Kuryer eng uzoq boradigan masofa, km")}
+        <p className="s" style={{ margin: "14px 0" }}>{Number.isFinite(sample) ? `Masalan, ${at} km uchun ${som(sample)} so'm.` : "Hamma maydonni to'ldiring."}</p>
+        <Go wide onGo={save}>Saqlash</Go>
     </>;
 }
 

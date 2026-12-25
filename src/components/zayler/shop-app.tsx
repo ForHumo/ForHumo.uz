@@ -77,6 +77,8 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     const [q, setQ] = useState("");
     const [orders, setOrders] = useState<OrderView[] | null>(null);
     const [card, setCard] = useState<Card | null>(null);
+    const [ship, setShip] = useState<Ship>(null); // kuryer narxi: null = hali yo'q
+    const [askShip, setAskShip] = useState(0); // qayta hisoblash
     const [orderId, setOrderId] = useState<string | null>(null);
     const [receipt, setReceipt] = useState<{ file: File; url: string | null } | null>(null);
     const [toast, setToast] = useState("");
@@ -232,8 +234,22 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
         buzz("success");
         say("Savatga qo'shildi");
     };
+    // Kuryer narxi joy belgilangach (yoki savat ochilganda) serverda hisoblanadi.
+    const courier = delivery === "KURYER", wantShip = courier && screen === "cart" && count > 0 && !!place;
+    const fee = courier && ship && typeof ship === "object" && "fee" in ship ? ship.fee : 0;
+    useEffect(() => { setShip(null); }, [place]);
+    useEffect(() => {
+        if (!wantShip || !place || !inTelegram()) return;
+        let dead = false;
+        api<Exclude<Ship, "error" | null>>("delivery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lat: place.lat, lng: place.lng }) })
+            .then((r) => { if (!dead) setShip(r); }).catch(() => { if (!dead) setShip("error"); });
+        return () => { dead = true; };
+    }, [wantShip, place, askShip]);
     const checkout = async () => {
         if (!place) return say("Avval xaritadan joyni belgilang");
+        if (courier && !ship) return say("Yetkazish narxi hisoblanmoqda");
+        if (courier && ship === "error") { setShip(null); setAskShip((n) => n + 1); return say("Yetkazish narxi qayta hisoblanmoqda"); }
+        if (courier && ship && typeof ship === "object" && "far" in ship) return say("Bu joyga kuryer bormaydi. Pochtani tanlang");
         if (!normalizePhone(phone)) return say("Telefon raqamni to'liq yozing");
         key.current ||= newKey(); // javob kelmay qolsa, qayta bosish ikkinchi buyurtma ochmaydi
         try {
@@ -241,14 +257,17 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                 method: "POST", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     clientKey: key.current, items: inCart.map((p) => ({ article: p.article, qty: cart[p.article] })), delivery, phone,
-                    lat: place.lat, lng: place.lng, address: [place.address, extra.trim()].filter(Boolean).join(", "),
+                    quote: ship && typeof ship === "object" && "quote" in ship ? ship.quote : undefined, lat: place.lat, lng: place.lng, address: [place.address, extra.trim()].filter(Boolean).join(", "),
                 }),
             });
             key.current = "";
             setOrders((o) => [r.order, ...(o ?? []).filter((x) => x.id !== r.order.id)]);
             setCard(r.card); setOrderId(r.order.id); setCart({}); setReceipt(null);
             go("pay");
-        } catch (e) { oops(e); }
+        } catch (e) {
+            if (e instanceof ApiError && e.code === "quote_expired") { setShip(null); setAskShip((n) => n + 1); }
+            oops(e);
+        }
     };
     // Savat yoki manzil o'zgarsa, bu boshqa buyurtma.
     useEffect(() => { key.current = ""; }, [cart, delivery, place, extra, phone]);
@@ -416,13 +435,18 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                 ))}
                 <h2>Yetkazish</h2>
                 <div className="seg">
-                    <button className="g" aria-pressed={delivery === "KURYER"} onClick={() => setDelivery("KURYER")}><Icon n="truck" /><span>Kuryer<small>Toshkent bo&apos;ylab</small></span></button>
+                    <button className="g" aria-pressed={delivery === "KURYER"} onClick={() => setDelivery("KURYER")}><Icon n="truck" /><span>Kuryer<small>Toshkent va atrofi</small></span></button>
                     <button className="g" aria-pressed={delivery === "POCHTA"} onClick={() => setDelivery("POCHTA")}><Icon n="box" /><span>Pochta<small>Viloyatlarga</small></span></button>
                 </div>
                 <button className="f" style={{ marginTop: 12 }} onClick={() => show("map")}><Icon n="pin" /><span>{place ? place.address || "Joy belgilandi" : "Xaritadan joyni belgilang"}</span><Icon n="down" size={16} className="side" /></button>
                 <label className="f"><Icon n="shop" /><input value={extra} onChange={(e) => setExtra(e.target.value)} maxLength={80} placeholder="Uy, xonadon, mo'ljal" aria-label="Uy, xonadon, mo'ljal" autoComplete="off" /></label>
                 <label className="f"><Icon n="phone" /><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} placeholder="+998 90 123 45 67" aria-label="Telefon raqam" autoComplete="tel" /></label>
-                <div className="row sumr"><span className="s">Jami</span><span className="price">{som(total)} <small>so&apos;m</small></span></div>
+                <dl className="sums">
+                    <div><dt>Tovarlar</dt><dd>{som(total)} so&apos;m</dd></div>
+                    <div aria-live="polite"><dt>{courier ? `Kuryer${ship && typeof ship === "object" && "km" in ship ? `, ${String(ship.km).replace(".", ",")} km` : ""}` : "Pochtaga topshirish"}</dt><dd>{courier ? shipText(ship, !!place, tgUser) : "Bepul"}</dd></div>
+                </dl>
+                {!courier && <p className="s">Pochta haqini o&apos;zingiz pochtaga to&apos;laysiz, u jamiga kirmaydi.</p>}
+                <div className="row sumr"><span className="s">Jami</span><span className="price">{som(total + fee)} <small>so&apos;m</small></span></div>
                 {tgUser ? <Go wide onGo={checkout}>To&apos;lovga o&apos;tish</Go> : <a className="btn g wide" href={`${BOT_URL}?start=${inCart.length === 1 ? `p_${inCart[0].article}` : "shop"}`}>Telegram&apos;da buyurtma berish</a>}
             </> : <><h1>Savat bo&apos;sh</h1><p className="s" style={{ margin: "10px 0 22px" }}>Tovarni oching va savatga qo&apos;shing.</p><Go onGo={() => go("catalog")}>Katalogni ochish</Go></>}</div></section>
 
@@ -444,7 +468,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                 {STAGE[order.status] ? <ol className="steps">{["Chek yuborildi", STAGE[order.status]! > 1 ? "To'lov tasdiqlandi" : "To'lov tekshirilmoqda", order.status === "PAID" ? "Tayyorlanmoqda" : "Yo'lda", "Topshirildi"].map((t, i) => (
                     <li key={i} className={i < STAGE[order.status]! ? "ok" : i === STAGE[order.status] ? "now" : ""}><span>{t}</span></li>
                 ))}</ol> : <div style={{ marginTop: 22 }}><Go wide onGo={() => { setOrderId(order.id); setReceipt(null); go("pay"); }}>{order.status === "REJECTED" ? "Chekni qayta yuborish" : "To'lash"}</Go><button className="link" onClick={cancel}>Buyurtmani bekor qilish</button></div>}
-                <dl><div><dt>Buyurtma</dt><dd>№{order.number}</dd></div>{order.items.map((i) => <div key={i.article}><dt>{i.name}</dt><dd>{i.qty} dona</dd></div>)}<div><dt>Jami</dt><dd>{som(order.total)} so&apos;m</dd></div></dl>
+                <dl><div><dt>Buyurtma</dt><dd>№{order.number}</dd></div>{order.items.map((i) => <div key={i.article}><dt>{i.name}</dt><dd>{i.qty} dona</dd></div>)}<div><dt>{order.delivery === "KURYER" ? "Kuryer" : "Pochta haqi"}</dt><dd>{order.delivery === "KURYER" ? `${som(order.deliveryFee)} so'm` : "O'zingiz to'laysiz"}</dd></div><div><dt>Jami</dt><dd>{som(order.total)} so&apos;m</dd></div></dl>
                 {orders!.length > 1 && <ul className="list ords">{orders!.filter((o) => o !== order).map((o) => (
                     <li key={o.id}><button onClick={() => { setOrderId(o.id); document.getElementById("order")?.scrollTo({ top: 0, behavior: "smooth" }); }}><Icon n="box" size={30} /><span><b>№{o.number}</b><span className="s">{TITLE[o.status][0]}</span></span><em>{som(o.total)}</em></button></li>
                 ))}</ul>}
@@ -480,11 +504,14 @@ function Swipe({ onSwipe }: { onSwipe: (d: 1 | -1) => void }) {
         onPointerUp={(e) => { const d = x.current === null ? 0 : e.clientX - x.current; x.current = null; if (Math.abs(d) > 36) onSwipe(d < 0 ? 1 : -1); }} />;
 }
 
+type Ship = { km: number; fee: number; quote: string } | { far: true } | "error" | null;
+const shipText = (s: Ship, placed: boolean, tg: boolean) => (!placed ? "Joyni belgilang" : !tg ? "Botda hisoblanadi" : !s ? "Hisoblanmoqda" : s === "error" ? "Hisoblab bo'lmadi" : "far" in s ? "Bu joyga bormaydi" : `${som(s.fee)} so'm`);
+
 type Credit = [car: string, author: string, licence: string, source: string];
-/** Wikimedia rasmlari: CC BY/BY-SA muallifni ko'rsatishni talab qiladi. */
+/** Renderlar uchun namuna bo'lgan Wikimedia suratlari: CC BY/BY-SA muallifni ko'rsatishni talab qiladi. */
 function Credits({ onOpen }: { onOpen: (url: string) => void }) {
     const [list, setList] = useState<Credit[]>([]);
     useEffect(() => { fetch("/zayler/cars/credits.json").then((r) => r.json()).then(setList).catch(() => {}); }, []);
-    return <div className="opts"><p className="s" style={{ marginBottom: 10 }}>Suratlar Wikimedia Commons&apos;dan. Fon olib tashlangan, davlat raqamlari xiralashtirilgan; o&apos;zgartirilgan suratlar ham o&apos;sha litsenziyada.</p>
+    return <div className="opts"><p className="s" style={{ marginBottom: 10 }}>Mashina rasmlarini sun&apos;iy intellekt yordamida o&apos;zimiz yaratganmiz. Ular Wikimedia Commons&apos;dagi quyidagi suratlar asosida chizilgan va o&apos;sha litsenziyada tarqatiladi.</p>
         {list.map(([car, author, licence, source]) => <button key={source} className="opt" onClick={() => onOpen(source)}><span>{car}<span className="s" style={{ display: "block" }}>{[author || "Muallif ko'rsatilmagan", licence].join(", ")}</span></span></button>)}</div>;
 }

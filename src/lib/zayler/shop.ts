@@ -3,9 +3,10 @@ import { createHash } from "crypto";
 import type { Prisma, ZaylerOrder, ZaylerProduct } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { OWNER_ID } from "@/lib/uzum-bot/access";
-import { esc, say, sendFile, tg } from "@/lib/uzum-bot/tg";
+import { TOKEN, esc, say, sendFile, tg } from "@/lib/uzum-bot/tg";
 import { MAX_QTY, som, type ShopProduct } from "./catalog";
-import { FROM, REJECT_REASONS, formatPhone, priceItems, type OrderInput, type OrderItem, type OrderStatus } from "./order";
+import { DEFAULT_TARIFF, parseTariff, readQuote, type Tariff } from "./delivery";
+import { FROM, REJECT_REASONS, courierLine, formatPhone, priceItems, splitItems, type OrderInput, type OrderItem, type OrderStatus } from "./order";
 import { customerOrderKb, decideKb, nextStepKb } from "./ui";
 
 /** Chekni tasdiqlaydi (founder qarori 2026-12-25). Unga xabar yetmasa — egaga. */
@@ -21,6 +22,7 @@ export async function getSetting<T>(key: string): Promise<T | null> {
 export async function setSetting(key: string, value: Prisma.InputJsonValue) {
     await prisma.zaylerSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
 }
+export const getTariff = async (): Promise<Tariff> => parseTariff(await getSetting("delivery")) ?? DEFAULT_TARIFF;
 
 export function toShopProduct(p: ZaylerProduct): ShopProduct {
     return {
@@ -36,11 +38,14 @@ export async function listProducts(): Promise<ShopProduct[]> {
     return rows.map(toShopProduct);
 }
 
-export type OrderView = { id: string; number: number; status: OrderStatus; total: number; items: OrderItem[]; rejectReason: string | null; createdAt: string };
-export const toView = (o: ZaylerOrder): OrderView => ({
-    id: o.id, number: o.number, status: o.status as OrderStatus, total: o.total, items: o.items as OrderItem[],
-    rejectReason: o.rejectReason, createdAt: o.createdAt.toISOString(),
-});
+export type OrderView = { id: string; number: number; status: OrderStatus; total: number; delivery: string; deliveryFee: number; items: OrderItem[]; rejectReason: string | null; createdAt: string };
+export const toView = (o: ZaylerOrder): OrderView => {
+    const { items, courier } = splitItems(o.items as OrderItem[]);
+    return {
+        id: o.id, number: o.number, status: o.status as OrderStatus, total: o.total, delivery: o.delivery, deliveryFee: courier?.fee ?? 0, items,
+        rejectReason: o.rejectReason, createdAt: o.createdAt.toISOString(),
+    };
+};
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: string; article?: string };
 
@@ -55,14 +60,18 @@ export async function createOrder(user: { id: number; name: string; username?: s
     const priced = priceItems(input.items, db);
     if (!priced.ok) return priced;
     const { clientKey, delivery, phone, lat, lng, address } = input;
+    // Kuryer narxi — mijozga ko'rsatilgan imzoli narx. Pochtada yetkazish puli olinmaydi.
+    const ship = delivery === "KURYER" ? readQuote(input.quote, { lat, lng }, TOKEN()!) : null;
+    if (delivery === "KURYER" && !ship) return { ok: false, error: "quote_expired" };
     const order = await prisma.zaylerOrder.create({
-        data: { clientKey, tgId, tgName: user.name.slice(0, 80), tgUsername: user.username, phone, delivery, address, lat, lng, items: priced.items, total: priced.total },
+        data: { clientKey, tgId, tgName: user.name.slice(0, 80), tgUsername: user.username, phone, delivery, address, lat, lng, items: ship ? [...priced.items, courierLine(ship)] : priced.items, total: priced.total + (ship?.fee ?? 0) },
     });
     return { ok: true, order, card };
 }
 
 export function orderCaption(o: ZaylerOrder, warn = ""): string {
-    const items = (o.items as OrderItem[]).map((i) => `• ${esc(i.name)} (<code>${esc(i.article)}</code>) x ${i.qty} = ${som(i.price * i.qty)}`);
+    const { items: goods, courier } = splitItems(o.items as OrderItem[]);
+    const items = goods.map((i) => `• ${esc(i.name)} (<code>${esc(i.article)}</code>) x ${i.qty} = ${som(i.price * i.qty)}`);
     const who = o.tgUsername ? `@${esc(o.tgUsername)}` : `<a href="tg://user?id=${o.tgId}">${esc(o.tgName)}</a>`;
     // Rasm izohi chegarasi 1024 belgi: uzun ro'yxat qisqaradi.
     const shown = items.slice(0, 6);
@@ -70,7 +79,7 @@ export function orderCaption(o: ZaylerOrder, warn = ""): string {
     return [
         `🧾 <b>Buyurtma №${o.number}</b>`, ...shown, `💰 Jami: <b>${som(o.total)} so'm</b>`, "",
         `👤 ${who}`, `📞 <code>${formatPhone(o.phone)}</code>`,
-        `🚚 ${o.delivery === "KURYER" ? "Kuryer (Toshkent)" : "Pochta (viloyat)"}`,
+        o.delivery === "KURYER" ? `🚚 Kuryer${courier ? `, ${courier.km} km: ${som(courier.fee)} so'm (jamida bor)` : ""}` : "📮 Pochta (viloyat): pochta haqini mijoz o'zi to'laydi",
         `📍 <a href="https://maps.google.com/?q=${o.lat},${o.lng}">${esc(o.address.slice(0, 120) || "Xaritada ko'rish")}</a>`,
         warn && `\n${warn}`,
     ].filter((x) => x !== "").join("\n");

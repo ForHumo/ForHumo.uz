@@ -24,6 +24,7 @@ const ERRORS: Record<string, string> = {
     bad_phone: "Telefon raqamni to'liq yozing.", bad_location: "Xaritadan O'zbekistondagi joyni belgilang.",
     too_many: "Tugallanmagan so'rovlaringiz ko'p. Avval ularni yakunlang yoki biroz kuting.", too_big: "Fayl katta. 4 MB dan kichik rasm yuklang.",
     bad_image: "Rasmni ochib bo'lmadi. Chek skrinshotini yuklang.", bad_status: "Bu buyurtma holati o'zgargan. Buyurtmalar sahifasini oching.",
+    quote_expired: "Yetkazish narxi yangilandi. Jamini ko'rib, qayta bosing.", bad_tariff: "Narxlarni butun so'mda, masofani butun kilometrda yozing.",
     forbidden: "Bu bo'lim faqat do'kon jamoasi uchun.", bad_article: "Artikulni yozing: harf, raqam, nuqta va chiziqcha.", bad_name: "Tovar nomini yozing.",
     bad_price: "Narxni butun so'mda yozing.", bad_stock: "Qoldiqni butun sonda yozing yoki bo'sh qoldiring.", bad_link: "Havola noto'g'ri. https:// bilan boshlansin.",
     article_exists: "Bu artikul do'konda bor. Ro'yxatdan topib tahrirlang.", not_found: "Bu yozuv topilmadi. Sahifani qayta oching.", empty_banner: "Bannerga rasm yoki sarlavha qo'ying.",
@@ -33,7 +34,7 @@ const ERRORS: Record<string, string> = {
     notify_failed: "Yuborib bo'lmadi. Birozdan keyin qayta urinib ko'ring.",
 };
 
-export class ApiError extends Error {}
+export class ApiError extends Error { constructor(text: string, public code = "") { super(text); } }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     let r: Response;
@@ -43,7 +44,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
         throw new ApiError("Internet aloqasi yo'q. Qayta urinib ko'ring.");
     }
     const b = await r.json().catch(() => ({}));
-    if (!r.ok) throw new ApiError(ERRORS[b.error] ?? "Bajarib bo'lmadi. Qayta urinib ko'ring.");
+    if (!r.ok) throw new ApiError(ERRORS[b.error] ?? "Bajarib bo'lmadi. Qayta urinib ko'ring.", b.error);
     return b as T;
 }
 

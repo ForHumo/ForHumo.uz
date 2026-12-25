@@ -21,10 +21,21 @@ export const REJECT_REASONS: Record<string, string> = {
 };
 
 export type OrderItem = { article: string; name: string; price: number; qty: number };
+/** Kuryer haqi buyurtma ro'yxatida alohida qator. Tovar artikulida ":" bo'lmaydi, shuning uchun adashmaydi. */
+const COURIER = "kuryer:";
+export const courierLine = (q: { km: number; fee: number }): OrderItem => ({ article: `${COURIER}${q.km}`, name: "Kuryer", price: q.fee, qty: 1 });
+export function splitItems(all: OrderItem[]): { items: OrderItem[]; courier: { km: number; fee: number } | null } {
+    const c = all.find((i) => i.article.startsWith(COURIER));
+    return { items: all.filter((i) => i !== c), courier: c ? { km: Number(c.article.slice(COURIER.length)), fee: c.price } : null };
+}
+
 export type OrderInput = {
     clientKey: string; items: { article: string; qty: number }[]; delivery: "KURYER" | "POCHTA";
-    phone: string; lat: number; lng: number; address: string;
+    phone: string; lat: number; lng: number; address: string; quote: string;
 };
+
+/** O'zbekiston chegarasi (taxminiy to'rtburchak): tasodifiy 0,0 nuqta o'tmasin. */
+export const inUzbekistan = (lat: unknown, lng: unknown): boolean => typeof lat === "number" && typeof lng === "number" && lat > 37 && lat < 45.7 && lng > 55.9 && lng < 73.3;
 
 /** O'zbek raqami → +998XXXXXXXXX. Boshqasi → null. */
 export function normalizePhone(s: string): string | null {
@@ -50,11 +61,9 @@ export function parseOrderInput(x: unknown): { ok: true; value: OrderInput } | {
     if (o.delivery !== "KURYER" && o.delivery !== "POCHTA") return bad("bad_request");
     const phone = typeof o.phone === "string" ? normalizePhone(o.phone) : null;
     if (!phone) return bad("bad_phone");
-    const { lat, lng } = o;
-    // O'zbekiston chegarasi (taxminiy to'rtburchak): tasodifiy 0,0 nuqta o'tmasin.
-    if (typeof lat !== "number" || typeof lng !== "number" || !(lat > 37 && lat < 45.7 && lng > 55.9 && lng < 73.3)) return bad("bad_location");
+    if (!inUzbekistan(o.lat, o.lng)) return bad("bad_location");
     const address = typeof o.address === "string" ? o.address.trim().slice(0, 200) : "";
-    return { ok: true, value: { clientKey: o.clientKey, items: [...items].map(([article, qty]) => ({ article, qty })), delivery: o.delivery, phone, lat, lng, address } };
+    return { ok: true, value: { clientKey: o.clientKey, items: [...items].map(([article, qty]) => ({ article, qty })), delivery: o.delivery, phone, lat: o.lat as number, lng: o.lng as number, address, quote: typeof o.quote === "string" ? o.quote.slice(0, 120) : "" } };
 }
 
 export type Priced = { article: string; name: string; price: number; stock: number | null; active: boolean };

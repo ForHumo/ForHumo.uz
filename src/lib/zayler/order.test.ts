@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { guessCategory, som, uzumLink } from "./catalog";
 import { verifyInitData } from "./initdata";
-import { FROM, formatPhone, normalizePhone, parseCard, parseOrderInput, priceItems } from "./order";
+import { FROM, formatPhone, normalizePhone, parseCard, parseOrderInput, priceItems, courierLine, splitItems } from "./order";
 
 const TOKEN = "1:test";
 const sign = (f: Record<string, string>, token = TOKEN) => {
@@ -25,7 +25,7 @@ describe("initData", () => {
     });
 });
 
-const input = { clientKey: "a".repeat(20), items: [{ article: "95231012", qty: 2 }], delivery: "KURYER", phone: "90 123 45 67", lat: 41.3, lng: 69.2, address: " Chilonzor " };
+const input = { clientKey: "a".repeat(20), items: [{ article: "95231012", qty: 2 }], delivery: "KURYER", phone: "90 123 45 67", lat: 41.3, lng: 69.2, address: " Chilonzor ", quote: "q" };
 describe("buyurtma kirishi", () => {
     test("tozalaydi", () => {
         const r = parseOrderInput(input);
@@ -66,4 +66,12 @@ test("yordamchilar", () => {
     expect(uzumLink("https://uzum.uz/uz/product/x-1")).toContain("uzum.uz");
     expect(uzumLink("https://uzum.uz.evil.com/x")).toBeNull();
     expect(uzumLink("javascript:alert(1)")).toBeNull();
+});
+
+describe("kuryer qatori", () => {
+    const goods = [{ article: "95231012", name: "Kolodka", price: 285_000, qty: 2 }];
+    test("ro'yxatdan ajraladi", () => {
+        expect(splitItems([...goods, courierLine({ km: 13.2, fee: 36_000 })])).toEqual({ items: goods, courier: { km: 13.2, fee: 36_000 } });
+        expect(splitItems(goods)).toEqual({ items: goods, courier: null });
+    });
 });
