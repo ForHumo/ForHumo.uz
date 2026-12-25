@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAusAdmin } from "@/lib/aus-session";
 import { validateSaleInput, buildSaleData } from "@/lib/aus-sales";
+import { loadPayConfig } from "@/lib/aus-report-data";
 
 export async function GET() {
     const auth = await requireAusAdmin();
@@ -33,7 +34,12 @@ export async function POST(req: Request) {
     });
     if (!buyerAgent) return NextResponse.json({ error: "buyer_not_found" }, { status: 400 });
 
-    const data = buildSaleData(parsed, buyerAgent.recruitedById, auth.username);
+    const cfg = await loadPayConfig();
+    const data = buildSaleData(parsed, buyerAgent.recruitedById, auth.username, {
+        buyer: cfg.buyerRate,
+        lister: cfg.listerRate,
+        recruiter: cfg.recruiterRate,
+    });
     const sale = await prisma.ausSale.create({ data });
     return NextResponse.json({ sale }, { status: 201 });
 }

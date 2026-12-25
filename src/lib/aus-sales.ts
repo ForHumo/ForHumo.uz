@@ -1,5 +1,6 @@
 // AUS yopilgan-sotuv yozuvi — validatsiya + create-data quruvchi (sof funksiyalar).
-// Sotuv kiritish FAQAT admin (route guard). Stavkalar sotuv paytida AUS_RATES'dan
+// Sotuv kiritish FAQAT admin (route guard). Stavkalar sotuv paytida admin sozlamasidan
+// (AusPayConfig; berilmasa AUS_RATES)
 // yozuvga ko'chiriladi — audit uchun o'zgarmas.
 
 import { AUS_RATES } from "./aus-commission";
@@ -69,7 +70,7 @@ export interface AusSaleCreateData {
 }
 
 /**
- * AusSale.create uchun ma'lumot: stavkalar AUS_RATES'dan nusxalanadi; recruiterAgentId =
+ * AusSale.create uchun ma'lumot: stavkalar `rates`dan (default AUS_RATES) nusxalanadi; recruiterAgentId =
  * mijoz rieltorining (buyerAgent) recruitedById nusxasi — agar u buyerAgentId'ga teng
  * bo'lsa (o'ziga taklif) null.
  */
@@ -77,6 +78,7 @@ export function buildSaleData(
   input: NewSaleInput,
   buyerAgentRecruitedById: string | null,
   createdBy: string,
+  rates: { buyer: number; lister: number; recruiter: number } = AUS_RATES,
 ): AusSaleCreateData {
   const recruiterAgentId =
     buyerAgentRecruitedById && buyerAgentRecruitedById !== input.buyerAgentId
@@ -89,9 +91,9 @@ export function buildSaleData(
     buyerAgentId: input.buyerAgentId,
     listerAgentId: input.listerAgentId,
     recruiterAgentId,
-    buyerPct: AUS_RATES.buyer,
-    listerPct: AUS_RATES.lister,
-    recruiterPct: AUS_RATES.recruiter,
+    buyerPct: rates.buyer,
+    listerPct: rates.lister,
+    recruiterPct: rates.recruiter,
     listingId: input.listingId,
     buyerId: input.buyerId,
     note: input.note,

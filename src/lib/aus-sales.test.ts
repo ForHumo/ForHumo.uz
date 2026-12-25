@@ -51,6 +51,18 @@ describe("buildSaleData", () => {
     });
   });
 
+  test("admin o'zgartirgan stavkalar yangi sotuvga yoziladi", () => {
+    const input = {
+      saleAmount: 1, commission: 1, currency: "USD" as const, buyerAgentId: "b", listerAgentId: null,
+      listingId: null, buyerId: null, note: null, soldAt: new Date(),
+    };
+    expect(buildSaleData(input, null, "abduvoris", { buyer: 0.2, lister: 0.12, recruiter: 0.02 })).toMatchObject({
+      buyerPct: 0.2,
+      listerPct: 0.12,
+      recruiterPct: 0.02,
+    });
+  });
+
   test("taklifchi == buyer bo'lsa null", () => {
     const d = buildSaleData(
       {
