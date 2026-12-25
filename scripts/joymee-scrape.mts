@@ -43,6 +43,15 @@ const region = arg("region");                        // ixtiyoriy region id
 const geoOnly = flag("geo-only");
 const out = arg("out", `scripts/joymee-out/joymee-${dealName}.csv`)!;
 
+/** Terminalda bitta qatorda yangilanadi; log faylga (kunlik vazifa) faqat har 5 daqiqada yoziladi. */
+let lastLog = 0;
+function progress(text: string) {
+    if (process.stdout.isTTY) { process.stdout.write(`\r${text}`); return; }
+    if (Date.now() - lastLog < 300_000) return;
+    lastLog = Date.now();
+    console.log(text);
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** null = e'lon yo'q (404). Boshqa xatoda 4 marta urinadi, keyin throw. */
@@ -72,17 +81,21 @@ async function collectIds(): Promise<number[]> {
         const q = new URLSearchParams({ deal_type: String(dealType), ordering: "newest", page: String(page) });
         if (region) q.set("region", region);
         const data = await getJson<ListResp>(`${API}/announcement/?${q.toString()}`);
-        if (!data || !Array.isArray(data.results) || data.results.length === 0) break;
+        if (!data || !Array.isArray(data.results) || data.results.length === 0) {
+            // Oxirgi sahifalar yo'lda siljishi mumkin; undan erta tugasa ro'yxat chala — import bazani kamaytirib qo'yardi
+            if (!Number.isFinite(totalPages) || page < totalPages * 0.98) throw new Error(`ro'yxat chala: ${page}/${totalPages} sahifada uzildi`);
+            break;
+        }
         if (data.total_pages) totalPages = data.total_pages;
         for (const it of data.results) {
             if (it && typeof it.id === "number" && !seen.has(it.id)) { seen.add(it.id); ids.push(it.id); }
         }
-        process.stdout.write(`\r  ro'yxat: ${page}/${Number.isFinite(totalPages) ? totalPages : "?"} sahifa, ${ids.length} id`);
+        progress(`  ro'yxat: ${page}/${Number.isFinite(totalPages) ? totalPages : "?"} sahifa, ${ids.length} id`);
         if (max && ids.length >= max) break;
         page++;
         await sleep(delayMs);
     }
-    process.stdout.write("\n");
+    if (process.stdout.isTTY) process.stdout.write("\n");
     return max ? ids.slice(0, max) : ids;
 }
 
@@ -105,14 +118,14 @@ async function fetchDetails(ids: number[]): Promise<{ rows: JoymeeRow[]; withGeo
                 if (!geoOnly || hasGeo) rows.push(joymeeToRow(d));
             }
             if (done % 25 === 0 || done === ids.length) {
-                process.stdout.write(`\r  detalь: ${done}/${ids.length}  (geo: ${withGeo}, xato: ${errors})`);
+                progress(`  detal: ${done}/${ids.length}  (geo: ${withGeo}, xato: ${errors})`);
             }
             await sleep(delayMs);
         }
     }
 
     await Promise.all(Array.from({ length: Math.min(concurrency, ids.length) }, () => worker()));
-    process.stdout.write("\n");
+    if (process.stdout.isTTY) process.stdout.write("\n");
     return { rows, withGeo, errors };
 }
 
