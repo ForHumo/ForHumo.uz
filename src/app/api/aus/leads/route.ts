@@ -24,6 +24,12 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "invalid" }, { status: 400 });
     }
 
+    const [listing, buyer] = await Promise.all([
+        prisma.realtorListing.findUnique({ where: { id: listingId }, select: { id: true } }),
+        prisma.realtorBuyer.findUnique({ where: { id: buyerId }, select: { id: true } }),
+    ]);
+    if (!listing || !buyer) return NextResponse.json({ error: "not_found" }, { status: 404 });
+
     const lead = await prisma.realtorLead.upsert({
         where: { listingId_buyerId: { listingId, buyerId } },
         update: { status, ...(note !== undefined ? { note } : {}) },

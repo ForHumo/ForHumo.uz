@@ -2,6 +2,7 @@
 // ishchi qo'lda hisobot bermaydi. Jamlash funksiyalari sof; faqat logActivity DB'ga yozadi.
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { toTashkent } from "@/lib/aus-date";
 
 export type ActivityType = "SEND" | "CALL";
 export type ActivityRow = { ausUserId: string; type: ActivityType; createdAt: Date };
@@ -22,10 +23,13 @@ export function aggregateActivity(rows: ActivityRow[]): Record<string, ActivityS
   return out;
 }
 
-/** Oraliqdagi har kun (UTC sana) uchun amallar soni; bo'sh kun = 0, eskisi birinchi. */
+/** Oraliqdagi har kun (Toshkent sanasi; start/end — kalendar chegarasi) uchun amallar soni; bo'sh kun = 0, eskisi birinchi. */
 export function activityByDay(rows: ActivityRow[], start: Date, end: Date): { day: string; count: number }[] {
   const counts: Record<string, number> = {};
-  for (const r of rows) counts[dayKey(r.createdAt)] = (counts[dayKey(r.createdAt)] ?? 0) + 1;
+  for (const r of rows) {
+    const day = dayKey(toTashkent(r.createdAt));
+    counts[day] = (counts[day] ?? 0) + 1;
+  }
   const out: { day: string; count: number }[] = [];
   const first = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
   for (let t = first; t <= end.getTime(); t += DAY_MS) {

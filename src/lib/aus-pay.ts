@@ -1,7 +1,8 @@
 // AUS Realtor — davr oralig'i, bellashuv reytingi va oylik maosh hisobi (sof funksiyalar, DB'siz).
-// Kun chegaralari UTC bo'yicha (sotuv sanasi ham UTC yarim tunda saqlanadi).
+// Davr chegaralari — kalendar kunlari (UTC yarim tun; sotuv sanasi ham shunday saqlanadi). "Bugun" Toshkent bo'yicha.
 import { AUS_RATES, aggregateSalaries } from "./aus-commission";
 import { convertAusPrice } from "./aus-currency";
+import { toTashkent } from "./aus-date";
 
 export type PeriodPreset = "today" | "week" | "month" | "lastmonth" | "year" | "all";
 export interface PeriodRange { key: string; start: Date | null; end: Date }
@@ -28,15 +29,16 @@ function parseDay(s: string): number | null {
 
 /** Preset, "YYYY-MM" yoki "YYYY-MM-DD..YYYY-MM-DD" → oraliq. Noma'lum qiymat → shu oy. */
 export function periodRange(period: string, now: Date = new Date()): PeriodRange {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  const today = Date.UTC(y, m, now.getUTCDate());
+  const local = toTashkent(now);
+  const y = local.getUTCFullYear();
+  const m = local.getUTCMonth();
+  const today = Date.UTC(y, m, local.getUTCDate());
   const endOfToday = new Date(today + DAY_MS - 1);
 
-  if (period === "all") return { key: "all", start: null, end: now };
+  if (period === "all") return { key: "all", start: null, end: endOfToday };
   if (period === "today") return { key: "today", start: new Date(today), end: endOfToday };
   if (period === "week") {
-    const sinceMonday = (now.getUTCDay() + 6) % 7;
+    const sinceMonday = (local.getUTCDay() + 6) % 7;
     return { key: "week", start: new Date(today - sinceMonday * DAY_MS), end: endOfToday };
   }
   if (period === "year") return { key: "year", start: new Date(Date.UTC(y, 0, 1)), end: endOfToday };

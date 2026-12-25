@@ -34,6 +34,10 @@ export async function POST(req: Request) {
     });
     if (!buyerAgent) return NextResponse.json({ error: "buyer_not_found" }, { status: 400 });
 
+    if (parsed.listerAgentId && !(await prisma.ausUser.findUnique({ where: { id: parsed.listerAgentId }, select: { id: true } }))) {
+        return NextResponse.json({ error: "lister_not_found" }, { status: 400 });
+    }
+
     const cfg = await loadPayConfig();
     const data = buildSaleData(parsed, buyerAgent.recruitedById, auth.username, {
         buyer: cfg.buyerRate,

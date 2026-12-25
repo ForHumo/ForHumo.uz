@@ -2,9 +2,11 @@
 // 45 ming qator Vercel'ning 4.5 MB javob chegarasidan katta — shuning uchun bo'laklab OQIM bilan beriladi.
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { tashkentDay } from "@/lib/aus-date";
 import { requireAusAuth } from "@/lib/aus-session";
 import { buildListingWhere, NEWEST_FIRST } from "@/lib/aus-listings";
 import { csvLine, LISTING_HEADER, listingCells } from "@/lib/aus-export";
+import { getUsdUzsRate } from "@/lib/fx";
 import { hideTrashed } from "@/lib/aus-trash-data";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +22,7 @@ export async function GET(req: NextRequest) {
     const auth = await requireAusAuth();
     if (auth instanceof NextResponse) return auth;
 
-    const where = { AND: [buildListingWhere(Object.fromEntries(req.nextUrl.searchParams)), await hideTrashed()] };
+    const where = { AND: [buildListingWhere(Object.fromEntries(req.nextUrl.searchParams), (await getUsdUzsRate()).rate), await hideTrashed()] };
     const enc = new TextEncoder();
     let skip = 0;
 
@@ -41,7 +43,7 @@ export async function GET(req: NextRequest) {
     return new NextResponse(stream, {
         headers: {
             "Content-Type": "text/csv; charset=utf-8",
-            "Content-Disposition": `attachment; filename="aus-uylar-${new Date().toISOString().slice(0, 10)}.csv"`,
+            "Content-Disposition": `attachment; filename="aus-uylar-${tashkentDay()}.csv"`,
             "Cache-Control": "no-store",
         },
     });

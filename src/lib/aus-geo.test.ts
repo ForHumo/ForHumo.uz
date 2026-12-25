@@ -10,6 +10,10 @@ describe("districtCentroid", () => {
         expect(districtCentroid("город Ташкент, Юнусабадский район")?.level).toBe("district");
         expect(districtCentroid("Яккасарайский район")?.level).toBe("district");
     });
+    it("Joymee yozuvi 'Shayxontoxur' ham tuman markaziga tushadi", () => {
+        expect(districtCentroid("Shayxontoxur tumani")).toEqual(districtCentroid("Shayxontohur"));
+        expect(districtCentroid("Shayxontoxur tumani")?.level).toBe("district");
+    });
     it("falls back to city when only Tashkent is named", () => {
         expect(districtCentroid("город Ташкент")?.level).toBe("city");
     });

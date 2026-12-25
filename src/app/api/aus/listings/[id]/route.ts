@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAusAuth } from "@/lib/aus-session";
 import { toListingDTO } from "@/lib/aus-listings";
 import { listingKey } from "@/lib/aus-trash";
+import { enrichListing } from "@/lib/realtor-scrape";
 import { districtCentroid } from "@/lib/aus-geo";
 
 export type AusAreaBuyer = {
@@ -16,8 +17,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     if (auth instanceof NextResponse) return auth;
 
     const { id } = await params;
-    const l = await prisma.realtorListing.findUnique({ where: { id } });
-    if (!l) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    const row = await prisma.realtorListing.findUnique({ where: { id } });
+    if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    // Kunlik yig'uvchi e'lonni telefonsiz (qisqa) yozadi — ochilganda to'liq ma'lumoti olib kelinadi.
+    const l = row.sourceId && !row.phone ? (await enrichListing(row)) ?? row : row;
 
     const key = listingKey(l);
     const [saved, trash] = await Promise.all([

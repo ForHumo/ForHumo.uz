@@ -12,6 +12,8 @@ import { areaText } from "@/lib/aus-area";
 import AusListedDate from "@/components/aus/aus-listed-date";
 import { LEAD_STATUSES, LEAD_STATUS_LABEL } from "@/lib/aus-leads";
 import { AusSelect, AusSegment, type AusOpt } from "@/components/aus/aus-ui";
+import { ausJson } from "@/components/aus/aus-fetch";
+import { AusLoadError } from "@/components/aus/aus-states";
 import AusBuyerCard from "@/components/aus/aus-buyer-card";
 
 type MatchItem = { listing: AusListingDTO; reasons: string[]; score: number; leadStatus: string | null };
@@ -24,6 +26,7 @@ export default function AusBuyers() {
     const [loading, setLoading] = useState(true);
     const [q, setQ] = useState("");
     const [deal, setDeal] = useState("");
+    const [failed, setFailed] = useState(false);
     const [active, setActive] = useState<AusBuyerDTO | null>(null);
 
     useEffect(() => {
@@ -31,11 +34,10 @@ export default function AusBuyers() {
         (async () => {
             setLoading(true);
             try {
-                const r = await fetch("/api/aus/buyers");
-                const d = (await r.json()) as { items: AusBuyerDTO[] };
+                const d = await ausJson<{ items: AusBuyerDTO[] }>("/api/aus/buyers");
                 if (alive) setBuyers(d.items ?? []);
             } catch {
-                if (alive) setBuyers([]);
+                if (alive) setFailed(true);
             } finally {
                 if (alive) setLoading(false);
             }
@@ -85,7 +87,7 @@ export default function AusBuyers() {
                 <div className="flex items-center justify-center py-24" style={{ color: AUS.muted }}>
                     <Loader2 size={22} className="animate-spin" />
                 </div>
-            ) : filtered.length === 0 ? (
+            ) : failed ? <AusLoadError /> : filtered.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-2 py-24 text-center" style={{ color: AUS.muted }}>
                     <Users size={28} />
                     <p className="text-[14px]">{tr("Mijoz topilmadi.")}</p>
@@ -105,17 +107,18 @@ function MatchesOverlay({ buyer, onClose }: { buyer: AusBuyerDTO; onClose: () =>
     const tr = useAusT();
     const [items, setItems] = useState<MatchItem[]>([]);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
+    const [saveErr, setSaveErr] = useState(false);
 
     useEffect(() => {
         let alive = true;
         (async () => {
             setLoading(true);
             try {
-                const r = await fetch(`/api/aus/buyers/${buyer.id}/matches`);
-                const d = (await r.json()) as { items: MatchItem[] };
+                const d = await ausJson<{ items: MatchItem[] }>(`/api/aus/buyers/${buyer.id}/matches`);
                 if (alive) setItems(d.items ?? []);
             } catch {
-                if (alive) setItems([]);
+                if (alive) setFailed(true);
             } finally {
                 if (alive) setLoading(false);
             }
@@ -125,15 +128,19 @@ function MatchesOverlay({ buyer, onClose }: { buyer: AusBuyerDTO; onClose: () =>
 
     async function setStatus(listingId: string, status: string) {
         if (!status) return;
-        setItems((prev) => prev.map((m) => (m.listing.id === listingId ? { ...m, leadStatus: status } : m)));
+        const old = items.find((m) => m.listing.id === listingId)?.leadStatus ?? null;
+        const put = (v: string | null) => setItems((prev) => prev.map((m) => (m.listing.id === listingId ? { ...m, leadStatus: v } : m)));
+        put(status);
+        setSaveErr(false);
         try {
-            await fetch("/api/aus/leads", {
+            await ausJson("/api/aus/leads", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ listingId, buyerId: buyer.id, status }),
             });
         } catch {
-            /* optimistik; xato bo'lsa keyingi ochilishda to'g'rilanadi */
+            put(old);
+            setSaveErr(true);
         }
     }
 
@@ -149,10 +156,11 @@ function MatchesOverlay({ buyer, onClose }: { buyer: AusBuyerDTO; onClose: () =>
                     <button onClick={onClose} aria-label={tr("Yopish")} className="rounded-lg p-1.5 hover:bg-[var(--aus-hover)]"><X size={18} /></button>
                 </div>
 
+                {saveErr && <div role="alert" className="px-5 py-2 text-[13px]" style={{ background: AUS.dangerSoft, color: AUS.danger }}>{tr("Bosqich saqlanmadi. Qayta urinib ko'ring.")}</div>}
                 <div className="min-h-0 flex-1 overflow-auto p-4">
                     {loading ? (
                         <div className="flex items-center justify-center py-16" style={{ color: AUS.muted }}><Loader2 size={20} className="animate-spin" /></div>
-                    ) : items.length === 0 ? (
+                    ) : failed ? <AusLoadError /> : items.length === 0 ? (
                         <div className="py-16 text-center text-[14px]" style={{ color: AUS.muted }}>{tr("Mos uy topilmadi.")}</div>
                     ) : (
                         <div className="flex flex-col gap-3">

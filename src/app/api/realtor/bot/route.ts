@@ -9,7 +9,8 @@ import { prisma } from "@/lib/prisma";
 import { tg, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleBotCallback, handleSubscriberMessage, handleSubscriberCallback, resolveRole, handleAdminCommand, agentLang, applyCommandMenus, applyDefaultClientMenus, realtorChatIds, langKeyboard, mgrStart, handleMgrText, mgrNewBtnKb, type Role } from "@/lib/realtor-bot";
 import { listingAreaBit, type Lang, t, realtorManual } from "@/lib/realtor-i18n";
 import { prelimCandidates, findMatches } from "@/lib/realtor-match";
-import { enrichMany, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
+import { matchBuyers } from "@/lib/realtor-match-data";
+import { enrichMany, listingsForNewBuyers, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
 
 export const runtime = "nodejs";
@@ -95,18 +96,15 @@ async function handle(msg: TgMsg, chatId: number, role: Role = "realtor") {
                 });
                 await enrichMany(prelimCandidates(recent, bs), 40);
             } catch { /* detal bo'lmasa ham hisobot yuboriladi */ }
-            const [listings, buyers] = await Promise.all([
-                prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 }),
-                prisma.realtorBuyer.findMany({ take: 2000 }),
-            ]);
-            const matches = findMatches(listings, buyers, 200);
+            const buyers = await prisma.realtorBuyer.findMany();
+            const { matches, listingCount } = await matchBuyers(buyers, 200);
             // Har rieltorga O'Z tilida (env + DB agentlar).
             for (const id of await realtorChatIds()) {
                 const rl = await agentLang(id);
                 const today = new Date().toLocaleDateString(localeOf(rl));
                 await sendMatchCards(id, matches, {
                     lang: rl,
-                    header: `${t(rl, "r.import.header", { today })} · ${t(rl, "r.c.sale")} ${listings.length} · ${t(rl, "r.c.buyer")} ${buyers.length}`,
+                    header: `${t(rl, "r.import.header", { today })} · ${t(rl, "r.c.sale")} ${listingCount} · ${t(rl, "r.c.buyer")} ${buyers.length}`,
                     max: 12,
                 });
             }
@@ -145,15 +143,12 @@ async function handle(msg: TgMsg, chatId: number, role: Role = "realtor") {
             });
             await enrichMany(prelimCandidates(recent, bs), 40);
         } catch { /* detal bo'lmasa ham ko'rsatamiz */ }
-        const [listings, buyers] = await Promise.all([
-            prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 }),
-            prisma.realtorBuyer.findMany({ take: 2000 }),
-        ]);
-        const matches = findMatches(listings, buyers, 200);
+        const buyers = await prisma.realtorBuyer.findMany();
+        const { matches, listingCount } = await matchBuyers(buyers, 200);
         const today = new Date().toLocaleDateString(localeOf(lang));
         await sendMatchCards(chatId, matches, {
             lang,
-            header: `${t(lang, "r.report.header", { today })} · ${t(lang, "r.c.sale")} ${listings.length} · ${t(lang, "r.c.buyer")} ${buyers.length}`,
+            header: `${t(lang, "r.report.header", { today })} · ${t(lang, "r.c.sale")} ${listingCount} · ${t(lang, "r.c.buyer")} ${buyers.length}`,
             max: 12,
         });
         return;
@@ -185,8 +180,8 @@ const localeOf = (l: Lang) => (l === "ru" ? "ru-RU" : l === "en" ? "en-US" : "uz
 async function handleRefresh(chatId: number, lang: Lang) {
     await sendMessage(chatId, t(lang, "refresh.start"));
     try {
-        const { listings: newListings, dropped } = await scrapeNewPartials({});
-        const newBuyers = await scrapeBuyers({ maxNew: 15 });
+        const { listings: newListings, dropped } = await scrapeNewPartials({ deadline: Date.now() + 20_000 });
+        const newBuyers = await scrapeBuyers({ maxNew: 15, deadline: Date.now() + 15_000 });
         if (!newListings.length && !newBuyers.length && !dropped.length) {
             await sendMessage(chatId, t(lang, "refresh.none"));
             return;
@@ -197,12 +192,7 @@ async function handleRefresh(chatId: number, lang: Lang) {
         if (fresh.length) {
             for (const r of await enrichMany(prelimCandidates(fresh, buyers), 30)) enrichedById.set(r.id, r);
         }
-        if (newBuyers.length) {
-            const recent = await prisma.realtorListing.findMany({
-                where: { sourceId: { not: null } }, orderBy: { listedAt: "desc" }, take: 1500,
-            });
-            for (const r of await enrichMany(prelimCandidates(recent, newBuyers), 30)) enrichedById.set(r.id, r);
-        }
+        for (const r of await listingsForNewBuyers(newBuyers, 30)) enrichedById.set(r.id, r);
         const recs = [...enrichedById.values()];
         const matches = recs.length ? findMatches(recs, buyers, 200) : [];
         const vars = { nl: newListings.length, nb: newBuyers.length, nd: dropped.length };

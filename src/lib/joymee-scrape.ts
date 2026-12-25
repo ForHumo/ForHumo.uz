@@ -63,6 +63,7 @@ export const JOYMEE_CSV_HEADER = [
     "kim",
     "rasmlar",
     "sana",
+    "bitim",
 ] as const;
 
 export type JoymeeCsvKey = (typeof JOYMEE_CSV_HEADER)[number];
@@ -129,6 +130,7 @@ export function joymeeToRow(d: JoymeeDetail): JoymeeRow {
         kim: str(d.seller?.agency?.name),
         rasmlar: photoUrls(d.media),
         sana: str(d.ads_at),
+        bitim: d.deal_type === 1 || d.deal_type === 2 ? "RENT" : "SALE",
     };
 }
 

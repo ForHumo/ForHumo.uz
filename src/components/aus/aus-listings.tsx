@@ -10,12 +10,12 @@ import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { AusMultiSelect, AusSegment, AusPriceRange, type AusOpt } from "@/components/aus/aus-ui";
 import { AusLocationFilter } from "@/components/aus/aus-location-filter";
 import AusAiSearch, { type AusAiFilters } from "@/components/aus/aus-ai-search";
-import { AusCardSkeleton, AusEmpty } from "@/components/aus/aus-states";
+import { AusCardSkeleton, AusEmpty, AusLoadError } from "@/components/aus/aus-states";
 import AusListingCard from "@/components/aus/aus-listing-card";
 
 const PAGE = 24;
 const DEAL_OPTS: AusOpt[] = [{ value: "", label: "Hammasi" }, { value: "SALE", label: "Sotuv" }, { value: "RENT", label: "Ijara" }];
-const ROOM_OPTS: AusOpt[] = ["1", "2", "3", "4", "5"].map((r) => ({ value: r, label: `${r} xona` }));
+const ROOM_OPTS: AusOpt[] = ["1", "2", "3", "4", "5", "6"].map((r) => ({ value: r, label: r === "6" ? "6+ xona" : `${r} xona` }));
 const TYPE_OPTS: AusOpt[] = [
     { value: "kvartira", label: "Kvartira" },
     { value: "uy", label: "Uy / Hovli" },
@@ -43,6 +43,7 @@ export default function AusListings() {
     const [hasMore, setHasMore] = useState(false);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
+    const [failed, setFailed] = useState(false);
     const reqId = useRef(0);
 
     const mapQuery = useMemo(() => {
@@ -71,6 +72,7 @@ export default function AusListings() {
     useEffect(() => {
         const myId = ++reqId.current;
         setLoading(true);
+        setFailed(false);
         const t = setTimeout(async () => {
             try {
                 const data = await fetchPage(0);
@@ -79,7 +81,7 @@ export default function AusListings() {
                 setTotal(data.total);
                 setHasMore(data.hasMore);
             } catch {
-                if (reqId.current === myId) { setItems([]); setTotal(0); setHasMore(false); }
+                if (reqId.current === myId) { setItems([]); setTotal(0); setHasMore(false); setFailed(true); }
             } finally {
                 if (reqId.current === myId) setLoading(false);
             }
@@ -173,7 +175,7 @@ export default function AusListings() {
             {/* grid */}
             {loading ? (
                 <AusCardSkeleton />
-            ) : items.length === 0 ? (
+            ) : failed ? <AusLoadError /> : items.length === 0 ? (
                 <AusEmpty icon={<Building2 size={28} />} text={tr("Hech narsa topilmadi. Filtrlarni o'zgartirib ko'ring.")} />
             ) : (
                 <>

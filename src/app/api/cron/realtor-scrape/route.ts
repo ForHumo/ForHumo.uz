@@ -6,14 +6,16 @@
 import { NextResponse } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { scrapeNewPartials, scrapeBuyers, enrichMany, pruneOldListings, pruneOldBuyers } from "@/lib/realtor-scrape";
+import { scrapeNewPartials, scrapeBuyers, enrichMany, listingsForNewBuyers, pruneOldListings, pruneOldBuyers } from "@/lib/realtor-scrape";
 import { prelimCandidates, findMatches } from "@/lib/realtor-match";
 import { realtorChatIds, agentLang, sendMatchCards } from "@/lib/realtor-bot";
 import { t } from "@/lib/realtor-i18n";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
+const LISTINGS_MS = 130_000; // e'lon yig'ish shu vaqtda to'xtaydi — mijozlar va hisobotga ham vaqt qolsin
+const BUYERS_MS = 200_000;
 
 const CRON_SECRET = process.env.CRON_SECRET;
 
@@ -23,13 +25,14 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: "forbidden" }, { status: 401 });
     }
     const url = new URL(req.url);
+    const started = Date.now();
 
-    // Tozalash: ?reset=buyers|listings|all
+    // Tozalash: ?reset=buyers|listings|all — FAQAT shu yig'uvchi olib kelganlari (import, mijoz va xodim qo'shganiga tegmaydi)
     const reset = url.searchParams.get("reset");
     if (reset) {
         let dl = 0, dbuyers = 0;
-        if (reset === "buyers" || reset === "all") dbuyers = (await prisma.realtorBuyer.deleteMany({})).count;
-        if (reset === "listings" || reset === "all") dl = (await prisma.realtorListing.deleteMany({})).count;
+        if (reset === "buyers" || reset === "all") dbuyers = (await prisma.realtorBuyer.deleteMany({ where: { sourceId: { not: null } } })).count;
+        if (reset === "listings" || reset === "all") dl = (await prisma.realtorListing.deleteMany({ where: { sourceId: { not: null } } })).count;
         return NextResponse.json({ ok: true, reset, deletedListings: dl, deletedBuyers: dbuyers });
     }
 
@@ -63,13 +66,13 @@ export async function GET(req: Request) {
             const dealType = dl.toUpperCase() === "RENT" ? "RENT" : "SALE";
             const dt = dealType === "RENT" ? 2 : 3;
             ({ listings: newListings, dropped } = await scrapeNewPartials({
-                deep: true, maxScanPages: 90, region: rg ? Number(rg) : undefined, streams: [[dealType, dt]],
+                deep: true, maxScanPages: 400, deadline: started + BUYERS_MS, region: rg ? Number(rg) : undefined, streams: [[dealType, dt]],
             }));
         } else {
-            ({ listings: newListings, dropped } = await scrapeNewPartials({ deep: seed }));
+            ({ listings: newListings, dropped } = await scrapeNewPartials({ deep: seed, deadline: started + LISTINGS_MS }));
         }
     }
-    const newBuyers = onlyStream ? [] : await scrapeBuyers({ maxNew: seed ? 50 : 40 });
+    const newBuyers = onlyStream ? [] : await scrapeBuyers({ maxNew: seed ? 50 : 40, deadline: started + BUYERS_MS });
     const prunedL = onlyStream ? 0 : await pruneOldListings(45);
     const prunedB = onlyStream ? 0 : await pruneOldBuyers(60);
 
@@ -84,11 +87,8 @@ export async function GET(req: Request) {
         if (fresh.length) {
             for (const r of await enrichMany(prelimCandidates(fresh, buyers), 40)) enrichedById.set(r.id, r);
         }
-        // Mavjud e'lonlar × YANGI xaridorlar
-        if (newBuyers.length) {
-            const recent = await prisma.realtorListing.findMany({ where: { sourceId: { not: null } }, orderBy: { listedAt: "desc" }, take: 1500 });
-            for (const r of await enrichMany(prelimCandidates(recent, newBuyers), 40)) enrichedById.set(r.id, r);
-        }
+        // Butun baza × YANGI xaridorlar (telefoni yo'g'i detallanadi)
+        for (const r of await listingsForNewBuyers(newBuyers, 40)) enrichedById.set(r.id, r);
 
         const enrichedRecs = [...enrichedById.values()];
         enriched = enrichedRecs.length;

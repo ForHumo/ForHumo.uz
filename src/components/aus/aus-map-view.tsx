@@ -18,12 +18,15 @@ import { useAusCurrency } from "@/components/aus/use-aus-currency";
 import { geoWithJitter, districtCentroid } from "@/lib/aus-geo";
 import { AusSegment, AusMultiSelect, AusPriceRange, type AusOpt } from "@/components/aus/aus-ui";
 import { AusLocationFilter } from "@/components/aus/aus-location-filter";
+import { ausJson } from "@/components/aus/aus-fetch";
+import { AusLoadError } from "@/components/aus/aus-states";
+import { unpackPoint, type PackedPoint } from "@/lib/aus-map-points";
 import AusMap, { type AusMarker } from "@/components/aus/aus-map";
 
-const FILTER_KEYS = ["deal", "district", "propertyType", "floor", "rooms", "minPrice", "maxPrice"] as const;
+const FILTER_KEYS = ["deal", "district", "propertyType", "floor", "rooms", "minPrice", "maxPrice", "q"] as const;
 
 const DEAL_OPTS: AusOpt[] = [{ value: "", label: "Hammasi" }, { value: "SALE", label: "Sotuv" }, { value: "RENT", label: "Ijara" }];
-const ROOM_OPTS: AusOpt[] = ["1", "2", "3", "4", "5"].map((r) => ({ value: r, label: `${r} xona` }));
+const ROOM_OPTS: AusOpt[] = ["1", "2", "3", "4", "5", "6"].map((r) => ({ value: r, label: r === "6" ? "6+ xona" : `${r} xona` }));
 const TYPE_OPTS: AusOpt[] = [
     { value: "kvartira", label: "Kvartira" },
     { value: "uy", label: "Uy / Hovli" },
@@ -67,6 +70,7 @@ export default function AusMapView({ initial }: { initial: Record<string, string
     const [floor, setFloor] = useState(baseline.floor || "");
     const [minPrice, setMinPrice] = useState(baseline.minPrice || "");
     const [maxPrice, setMaxPrice] = useState(baseline.maxPrice || "");
+    const [q, setQ] = useState(baseline.q || ""); // ro'yxatdagi matnli qidiruv xaritada ham saqlanadi
     const [placeMode, setPlaceMode] = useState<"uylar" | "mijozlar" | "hammasi">("uylar");
     const [aiPoi, setAiPoi] = useState<string[]>([]);
     const [isFs, setIsFs] = useState(false);
@@ -81,32 +85,36 @@ export default function AusMapView({ initial }: { initial: Record<string, string
         if (floor.trim()) sp.set("floor", floor.trim());
         if (minPrice) sp.set("minPrice", minPrice);
         if (maxPrice) sp.set("maxPrice", maxPrice);
+        if (q) sp.set("q", q);
         return sp;
-    }, [deal, district, propertyType, rooms, floor, minPrice, maxPrice]);
+    }, [deal, district, propertyType, rooms, floor, minPrice, maxPrice, q]);
 
     const [items, setItems] = useState<AusMapPoint[]>([]);
     const [total, setTotal] = useState(0);
     const [buyers, setBuyers] = useState<AusBuyerDTO[] | null>(null);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
     const [active, setActive] = useState<Active>(null);
 
     // Koordinatali e'lonlarni yuklash (filtr o'zgarsa) — yengil map endpointi
     useEffect(() => {
-        let alive = true;
+        const ctrl = new AbortController(); // narx yozilayotganda har raqamga 32 ming nuqta yuklanmasin
         setLoading(true);
+        setFailed(false);
         setActive(null); // filtr/AI o'zgarsa — ochiq (endi mos kelmaydigan) kartani yopamiz
-        (async () => {
+        const t = setTimeout(async () => {
             try {
-                const r = await fetch(`/api/aus/listings/map?${params.toString()}`);
-                const d = (await r.json()) as { items: AusMapPoint[]; total: number };
-                if (alive) { setItems(d.items ?? []); setTotal(d.total ?? 0); }
+                const d = await ausJson<{ total: number; points: PackedPoint[] }>(`/api/aus/listings/map?${params.toString()}`, { signal: ctrl.signal });
+                if (ctrl.signal.aborted) return;
+                setItems(d.points.map(unpackPoint));
+                setTotal(d.total);
             } catch {
-                if (alive) { setItems([]); setTotal(0); }
+                if (!ctrl.signal.aborted) { setItems([]); setTotal(0); setFailed(true); }
             } finally {
-                if (alive) setLoading(false);
+                if (!ctrl.signal.aborted) setLoading(false);
             }
-        })();
-        return () => { alive = false; };
+        }, 280);
+        return () => { clearTimeout(t); ctrl.abort(); };
     }, [params]);
 
     // Mijozlarni yuklash (faqat kerak bo'lganda, bir marta)
@@ -114,11 +122,11 @@ export default function AusMapView({ initial }: { initial: Record<string, string
         if (placeMode === "uylar" || buyers !== null) return;
         (async () => {
             try {
-                const r = await fetch("/api/aus/buyers");
-                const d = (await r.json()) as { items: AusBuyerDTO[] };
+                const d = await ausJson<{ items: AusBuyerDTO[] }>("/api/aus/buyers");
                 setBuyers(d.items ?? []);
             } catch {
                 setBuyers([]);
+                setFailed(true);
             }
         })();
     }, [placeMode, buyers]);
@@ -154,18 +162,19 @@ export default function AusMapView({ initial }: { initial: Record<string, string
     }, [placedHouses, placedBuyers, fmt, tr]);
 
     // ── Humo AI ──
-    function applyAi({ query: q, poi }: AusAiFilters) {
-        setDeal(q.deal ?? "");
-        setDistrict(q.district ? q.district.split(",") : []);
-        setPropertyType(q.propertyType ? q.propertyType.split(",") : []);
-        setRooms(q.rooms ? q.rooms.split(",") : []);
-        setFloor(q.floor ?? "");
-        setMinPrice(q.minPrice ?? "");
-        setMaxPrice(q.maxPrice ?? "");
+    function applyAi({ query: f, poi }: AusAiFilters) {
+        setQ("");
+        setDeal(f.deal ?? "");
+        setDistrict(f.district ? f.district.split(",") : []);
+        setPropertyType(f.propertyType ? f.propertyType.split(",") : []);
+        setRooms(f.rooms ? f.rooms.split(",") : []);
+        setFloor(f.floor ?? "");
+        setMinPrice(f.minPrice ?? "");
+        setMaxPrice(f.maxPrice ?? "");
         setAiPoi(poi);
     }
 
-    const anyFilter = !!(deal || district.length || propertyType.length || rooms.length || floor || minPrice || maxPrice || aiPoi.length);
+    const anyFilter = !!(deal || district.length || propertyType.length || rooms.length || floor || minPrice || maxPrice || q || aiPoi.length);
 
     const inputStyle = { background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink } as const;
 
@@ -253,6 +262,7 @@ export default function AusMapView({ initial }: { initial: Record<string, string
             {!isFs && <div className="mt-4">{toolbar}</div>}
 
             <div className="relative mt-3">
+                {failed && <AusLoadError />}
                 {loading && items.length === 0 ? (
                     <div className="flex items-center justify-center rounded-xl" style={{ height: 560, background: AUS.surface2, border: `1px solid ${AUS.border}`, color: AUS.muted }}>
                         <Loader2 size={22} className="animate-spin" />

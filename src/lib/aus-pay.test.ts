@@ -31,6 +31,11 @@ describe("periodRange", () => {
     expect(iso(periodRange("week", new Date("2026-12-27T12:00:00Z")).start)).toBe("2026-12-21T00:00:00.000Z"); // yakshanba
     expect(iso(periodRange("year", now).start)).toBe("2026-01-01T00:00:00.000Z");
   });
+  test("Toshkentda yarim tundan keyin yangi kun boshlanadi", () => {
+    const night = new Date("2026-12-31T20:00:00Z"); // Toshkentda 1-yanvar 01:00
+    expect(periodRange("today", night).start?.toISOString()).toBe("2027-01-01T00:00:00.000Z");
+    expect(periodRange("month", night).key).toBe("2027-01");
+  });
   test("ixtiyoriy oraliq ikkala kunni ham to'liq oladi", () => {
     const r = periodRange("2026-12-03..2026-12-05", now);
     expect(iso(r.start)).toBe("2026-12-03T00:00:00.000Z");

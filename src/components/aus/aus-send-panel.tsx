@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAusT } from "@/components/aus/use-aus-t";
 import { Loader2, Check, AlertCircle, Image as ImageIcon, MapPin, FileText, Phone } from "lucide-react";
+import { ausJson } from "@/components/aus/aus-fetch";
 import { AUS, AUS_LOGO_SRC } from "@/lib/aus-theme";
 import { type AusListingDTO } from "@/lib/aus-listings";
 import { AusSelect, AusSwitch, type AusOpt } from "@/components/aus/aus-ui";
@@ -20,6 +21,7 @@ export default function AusSendPanel({ listing, selectedPhotos }: { listing: Aus
     const [recipients, setRecipients] = useState<Recipient[]>([]);
     const [recipientKey, setRecipientKey] = useState("");
     const [loadingRec, setLoadingRec] = useState(true);
+    const [recFailed, setRecFailed] = useState(false);
     const [sending, setSending] = useState(false);
     const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -27,11 +29,10 @@ export default function AusSendPanel({ listing, selectedPhotos }: { listing: Aus
         let alive = true;
         (async () => {
             try {
-                const r = await fetch("/api/aus/recipients");
-                const d = (await r.json()) as { items: Recipient[] };
+                const d = await ausJson<{ items: Recipient[] }>("/api/aus/recipients");
                 if (alive) setRecipients(d.items ?? []);
             } catch {
-                if (alive) setRecipients([]);
+                if (alive) setRecFailed(true);
             } finally {
                 if (alive) setLoadingRec(false);
             }
@@ -98,6 +99,8 @@ export default function AusSendPanel({ listing, selectedPhotos }: { listing: Aus
                 <div className="mt-2">
                     {loadingRec ? (
                         <div className="flex items-center gap-2 text-[13px]" style={{ color: AUS.muted }}><Loader2 size={14} className="animate-spin" /> {tr("Yuklanmoqda…")}</div>
+                    ) : recFailed ? (
+                        <div className="text-[12px]" style={{ color: AUS.danger }}>{tr("Ro'yxatni yuklab bo'lmadi.")}</div>
                     ) : recipients.length === 0 ? (
                         <div className="text-[12px]" style={{ color: AUS.muted }}>{tr("Qabul qiluvchi yo'q. Mijoz yoki ishchi botni ochishi kerak.")}</div>
                     ) : (

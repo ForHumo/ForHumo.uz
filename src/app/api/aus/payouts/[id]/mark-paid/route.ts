@@ -2,6 +2,7 @@
 // Bu faqat BELGI — pul o'tkazilmaydi. Summa serverda hisoblanadi va snapshot bo'lib qotadi.
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { tashkentInstant } from "@/lib/aus-date";
 import { requireAusAdmin } from "@/lib/aus-session";
 import { loadPayouts } from "@/lib/aus-report-data";
 import { isMonthKey } from "@/lib/aus-pay";
@@ -18,7 +19,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const { range, rows } = await loadPayouts(periodKey);
-    if (range.start!.getTime() > Date.now()) return NextResponse.json({ error: "period_future" }, { status: 400 });
+    if (tashkentInstant(range.start!).getTime() > Date.now()) return NextResponse.json({ error: "period_future" }, { status: 400 });
     const row = rows.find((r) => r.uid === id);
     if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
     if (row.status === "PAID") return NextResponse.json({ error: "already_paid" }, { status: 409 });

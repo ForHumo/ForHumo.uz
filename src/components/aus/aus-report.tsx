@@ -7,6 +7,9 @@ import { useAusT } from "@/components/aus/use-aus-t";
 import { BarChart3, Loader2, Building2, Users, Handshake, TrendingUp, Trophy, Plus, Download } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
+import { ausJson } from "@/components/aus/aus-fetch";
+import { AusLoadError } from "@/components/aus/aus-states";
+import { tashkentDay } from "@/lib/aus-date";
 import AusSaleForm from "@/components/aus/aus-sale-form";
 import LeaderboardRow from "@/components/aus/report/leaderboard-rows";
 import TransparencyBars from "@/components/aus/report/transparency-bars";
@@ -44,10 +47,6 @@ const PERIOD_OPTS: AusOpt[] = [
 const DATE_STYLE = { background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink } as const;
 const POLL_MS = 45_000; // "Bugun" jonli yangilanadi (Vercel Hobby cron faqat kunlik)
 
-function daysAgo(n: number) {
-    return new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-}
-
 function Kpi({ icon, label, value, color }: { icon: React.ReactNode; label: string; value: number; color?: string }) {
     return (
         <div className="rounded-xl px-4 py-3.5" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
@@ -65,8 +64,8 @@ export default function AusReport() {
     const [loading, setLoading] = useState(true);
 
     const [preset, setPreset] = useState("month");
-    const [from, setFrom] = useState(() => daysAgo(6));
-    const [to, setTo] = useState(() => daysAgo(0));
+    const [from, setFrom] = useState(() => tashkentDay(new Date(), 6));
+    const [to, setTo] = useState(() => tashkentDay());
     const period = preset === "custom" ? `${from}..${to}` : preset;
     const periodLabel = preset === "custom" ? `${from} — ${to}` : tr(PERIOD_OPTS.find((o) => o.value === preset)?.label ?? "");
     const [lb, setLb] = useState<Leaderboard | null>(null);
@@ -81,8 +80,7 @@ export default function AusReport() {
         let alive = true;
         (async () => {
             try {
-                const r = await fetch("/api/aus/report");
-                const d = (await r.json()) as Report;
+                const d = await ausJson<Report>("/api/aus/report");
                 if (alive) setData(d);
             } catch {
                 if (alive) setData(null);
@@ -128,7 +126,7 @@ export default function AusReport() {
         return <div className="flex items-center justify-center py-28" style={{ color: AUS.muted }}><Loader2 size={24} className="animate-spin" /></div>;
     }
     if (!data) {
-        return <div className="flex flex-col items-center justify-center gap-2 py-28 text-center" style={{ color: AUS.muted }}><BarChart3 size={28} /><p className="text-[14px]">{tr("Hisobotni yuklab bo'lmadi.")}</p></div>;
+        return <AusLoadError />;
     }
 
     const maxDistrict = Math.max(1, ...data.districts.map((d) => d.count));

@@ -3,9 +3,8 @@
 // "Barcha tumanlar" dropdown esa viloyat sarlavhasi (tanlab bo'lmaydigan) + tumanlar
 // (tanlanadigan) ko'rinishida guruhlab ko'rsatadi. Alifbo tartibida.
 //
-// Eslatma: tuman NOMI filtr qiymati sifatida ishlatiladi. buildListingWhere + districtTokens
-// (Toshkent shahri uchun UZ+RU) orqali e'lon `district`/`addressText` maydoniga `contains`
-// bilan moslanadi. joymee ma'lumotining aksariyati Toshkent shahri — boshqa viloyatlarda
+// Eslatma: tuman NOMI filtr qiymati sifatida ishlatiladi. buildListingWhere uni
+// lib/aus-district.ts (bazadagi boshqa yozuvlar + ruscha) orqali e'lon `district` maydoniga moslaydi. joymee ma'lumotining aksariyati Toshkent shahri — boshqa viloyatlarda
 // e'lon kam yoki yo'q bo'lishi mumkin (filtr baribir to'g'ri ishlaydi, shunchaki bo'sh chiqadi).
 
 export interface UzRegion {
@@ -37,7 +36,7 @@ export const UZ_REGIONS: UzRegion[] = [
     },
     {
         name: "Namangan viloyati",
-        districts: ["Chortoq", "Chust", "Davlatobod", "Kosonsoy", "Mingbuloq", "Namangan", "Norin", "Pop", "To'raqo'rg'on", "Uchqo'rg'on", "Uychi", "Yangiqo'rg'on"],
+        districts: ["Chortoq", "Chust", "Davlatobod", "Kosonsoy", "Mingbuloq", "Namangan", "Norin", "Pop", "To'raqo'rg'on", "Uchqo'rg'on", "Uychi", "Yangi Namangan", "Yangiqo'rg'on"],
     },
     {
         name: "Navoiy viloyati",
@@ -65,11 +64,11 @@ export const UZ_REGIONS: UzRegion[] = [
     },
     {
         name: "Toshkent shahri",
-        districts: ["Bektemir", "Chilonzor", "Mirobod", "Mirzo Ulug'bek", "Olmazor", "Sergeli", "Shayxontohur", "Uchtepa", "Yakkasaroy", "Yangihayot", "Yashnobod", "Yunusobod"],
+        districts: ["Bektemir", "Chilonzor", "Mirobod", "Mirzo Ulug'bek", "Olmazor", "Sergeli", "Shayxontohur", "Uchtepa", "Yakkasaroy", "Yangi Toshkent", "Yangihayot", "Yashnobod", "Yunusobod"],
     },
     {
         name: "Toshkent viloyati",
-        districts: ["Angren", "Bekobod", "Bo'ka", "Bo'stonliq", "Chinoz", "Chirchiq", "Nurafshon", "Ohangaron", "Olmaliq", "Oqqo'rg'on", "O'rtachirchiq", "Parkent", "Piskent", "Qibray", "Quyichirchiq", "Yangiyo'l", "Yuqorichirchiq", "Zangiota"],
+        districts: ["Angren", "Bekobod", "Bo'ka", "Bo'stonliq", "Chinoz", "Chirchiq", "Nurafshon", "Ohangaron", "Olmaliq", "Oqqo'rg'on", "O'rtachirchiq", "Parkent", "Piskent", "Qibray", "Quyichirchiq", "Toshkent tumani", "Yangiyo'l", "Yuqorichirchiq", "Zangiota"],
     },
     {
         name: "Xorazm viloyati",

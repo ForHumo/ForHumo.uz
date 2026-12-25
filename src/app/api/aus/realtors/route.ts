@@ -2,6 +2,7 @@
 // Scraper olib kelgan e'lonlardan JS'da guruhlanadi (telefon normallashtiriladi — +998 variantlari birlashadi).
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { tashkentDay } from "@/lib/aus-date";
 import { requireAusAuth } from "@/lib/aus-session";
 import { groupRealtors, type RealtorListingLite } from "@/lib/aus-realtors";
 import { hideTrashed } from "@/lib/aus-trash-data";
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
         return new NextResponse("\ufeff" + csv, {
             headers: {
                 "Content-Type": "text/csv; charset=utf-8",
-                "Content-Disposition": `attachment; filename="aus-realtorlar-${min}plus-${new Date().toISOString().slice(0, 10)}.csv"`,
+                "Content-Disposition": `attachment; filename="aus-realtorlar-${min}plus-${tashkentDay()}.csv"`,
                 "Cache-Control": "no-store",
             },
         });

@@ -6,6 +6,8 @@ import { useAusT } from "@/components/aus/use-aus-t";
 import { Contact, Download, Loader2, Building2, MapPin } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
+import { ausJson } from "@/components/aus/aus-fetch";
+import { AusLoadError } from "@/components/aus/aus-states";
 import PhoneCopy from "@/components/aus/phone-copy";
 
 type Group = { phone: string; name: string; names: string[]; count: number; sale: number; rent: number; districts: string[] };
@@ -30,17 +32,18 @@ export default function AusRealtors() {
     const [min, setMin] = useState("3");
     const [items, setItems] = useState<Group[]>([]);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
 
     useEffect(() => {
         let alive = true;
         setLoading(true);
+        setFailed(false);
         (async () => {
             try {
-                const r = await fetch(`/api/aus/realtors?min=${min}`);
-                const d = (await r.json()) as { items: Group[] };
+                const d = await ausJson<{ items: Group[] }>(`/api/aus/realtors?min=${min}`);
                 if (alive) setItems(d.items ?? []);
             } catch {
-                if (alive) setItems([]);
+                if (alive) setFailed(true);
             } finally {
                 if (alive) setLoading(false);
             }
@@ -71,7 +74,7 @@ export default function AusRealtors() {
 
             {loading ? (
                 <div className="flex items-center justify-center py-24" style={{ color: AUS.muted }}><Loader2 size={22} className="animate-spin" /></div>
-            ) : items.length === 0 ? (
+            ) : failed ? <AusLoadError /> : items.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-2 py-24 text-center" style={{ color: AUS.muted }}>
                     <Contact size={28} />
                     <p className="text-[14px]">{tr("Hozircha bunday ko'p e'lonli raqam topilmadi.")}</p>

@@ -2,7 +2,7 @@
 // Parol: Node scrypt. Sessiya token (Task 2): HMAC-SHA256. Yangi dependency YO'Q.
 // Sessiya guard'lari (getServerSession/prisma kerak) alohida: src/lib/aus-session.ts.
 
-import { scryptSync, randomBytes, timingSafeEqual, createHmac } from "node:crypto";
+import { scryptSync, randomBytes, timingSafeEqual, createHmac, createHash } from "node:crypto";
 
 const SCRYPT_KEYLEN = 64;
 
@@ -15,6 +15,11 @@ export function hashPassword(plain: string): string {
     const salt = randomBytes(16);
     const hash = scryptSync(plain, salt, SCRYPT_KEYLEN);
     return `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
+}
+
+/** Parol hashining qisqa belgisi — tokenga yoziladi: parol almashsa eski sessiyalar yopiladi. */
+export function passwordStamp(passwordHash: string): string {
+    return createHash("sha256").update(passwordHash).digest("base64url").slice(0, 12);
 }
 
 /** Parolni saqlangan hashga qarab tekshiradi (timing-safe). Noto'g'ri format → false. */
@@ -60,6 +65,7 @@ export interface AusTokenPayload {
     username: string;
     role: string;       // manager | dealer | admin
     humoId: string;     // 2-qulf mosligi uchun
+    pv?: string;        // passwordStamp; 2026-12-25 dan oldingi tokenlarda yo'q
     exp: number;        // tugash vaqti (ms epoch)
 }
 
@@ -70,7 +76,10 @@ function fromB64url(s: string): Buffer {
     return Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64");
 }
 function ausSecret(): string {
-    return process.env.NEXTAUTH_SECRET || "aus-dev-insecure-secret";
+    const s = process.env.NEXTAUTH_SECRET;
+    if (s) return s;
+    if (process.env.NODE_ENV === "production") throw new Error("NEXTAUTH_SECRET yo'q"); // ochiq kalit bilan token yasab bo'lardi
+    return "aus-dev-insecure-secret";
 }
 function signPart(payloadB64: string): string {
     return b64url(createHmac("sha256", ausSecret()).update(payloadB64).digest());
@@ -78,7 +87,7 @@ function signPart(payloadB64: string): string {
 
 /** Payloadni imzolab token qaytaradi: `<payloadB64url>.<hmacB64url>`. */
 export function signAusToken(
-    p: { uid: string; username: string; role: string; humoId: string },
+    p: { uid: string; username: string; role: string; humoId: string; pv?: string },
     ttlMs: number = AUS_TTL_MS,
 ): string {
     const payload: AusTokenPayload = { ...p, exp: Date.now() + ttlMs };

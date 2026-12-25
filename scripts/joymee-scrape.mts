@@ -45,13 +45,18 @@ const out = arg("out", `scripts/joymee-out/joymee-${dealName}.csv`)!;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** null = e'lon yo'q (404). Boshqa xatoda 4 marta urinadi, keyin throw. */
 async function getJson<T>(url: string): Promise<T | null> {
-    try {
-        const r = await fetch(url, { headers: { accept: "application/json" } });
-        if (!r.ok) return null;
-        return (await r.json()) as T;
-    } catch {
-        return null;
+    for (let i = 1; ; i++) {
+        try {
+            const r = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+            if (r.status === 404) return null;
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return (await r.json()) as T;
+        } catch (e) {
+            if (i >= 4) throw e;
+            await sleep(1500 * i);
+        }
     }
 }
 
@@ -90,9 +95,10 @@ async function fetchDetails(ids: number[]): Promise<{ rows: JoymeeRow[]; withGeo
     async function worker() {
         while (idx < ids.length) {
             const id = ids[idx++];
-            const d = await getJson<JoymeeDetail>(`${API}/announcement/${id}/`);
+            let d: JoymeeDetail | null = null;
+            try { d = await getJson<JoymeeDetail>(`${API}/announcement/${id}/`); } catch { errors++; }
             done++;
-            if (!d) { errors++; }
+            if (!d) { /* o'chirilgan yoki xato */ }
             else {
                 const hasGeo = d.location?.latitude != null && d.location?.longitude != null;
                 if (hasGeo) withGeo++;
@@ -115,6 +121,9 @@ async function main() {
     const ids = await collectIds();
     if (ids.length === 0) { console.error("Hech qanday e'lon topilmadi."); process.exit(1); }
     const { rows, withGeo, errors } = await fetchDetails(ids);
+
+    // Chala to'plam import qilinsa, bazadagi yaxshi e'lonlar o'chib ketardi — fayl yozilmaydi.
+    if (errors > ids.length * 0.02) { console.error(`To'xtatildi: ${errors}/${ids.length} e'lon olinmadi. CSV yozilmadi.`); process.exit(1); }
 
     const csv = toCsv(rows);
     mkdirSync(dirname(out), { recursive: true });

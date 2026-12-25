@@ -7,6 +7,7 @@ import { AlertTriangle, CheckCircle2, Loader2, Save, Settings2, Wallet } from "l
 import { AUS } from "@/lib/aus-theme";
 import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
 import { formatAusPrice } from "@/lib/aus-currency";
+import { toTashkent } from "@/lib/aus-date";
 import type { PayConfig, PayoutRow } from "@/lib/aus-pay";
 
 type Row = Omit<PayoutRow, "paidAt"> & { displayName: string; paidAt: string | null };
@@ -16,7 +17,7 @@ const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avg
 const uzs = (n: number) => formatAusPrice(n, "UZS");
 
 function monthOptions(): AusOpt[] {
-    const now = new Date();
+    const now = toTashkent(new Date());
     return Array.from({ length: 12 }, (_, i) => {
         const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
         return { value: d.toISOString().slice(0, 7), label: `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` };

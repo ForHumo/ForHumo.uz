@@ -6,6 +6,8 @@ import { useAusT } from "@/components/aus/use-aus-t";
 import { Handshake, Loader2, MapPin, ArrowRight } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { useAusCurrency } from "@/components/aus/use-aus-currency";
+import { ausJson } from "@/components/aus/aus-fetch";
+import { AusLoadError } from "@/components/aus/aus-states";
 import PhoneCopy from "@/components/aus/phone-copy";
 
 type Listing = { id: string; price: number | null; currency: string | null; district: string | null; propertyType: string | null; dealType: string | null; addressText: string | null; rooms: number | null } | null;
@@ -25,16 +27,16 @@ export default function AusDeals() {
     const [items, setItems] = useState<Deal[]>([]);
     const [counts, setCounts] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
 
     useEffect(() => {
         let alive = true;
         (async () => {
             try {
-                const r = await fetch("/api/aus/deals");
-                const d = (await r.json()) as { items: Deal[]; countByStatus: Record<string, number> };
+                const d = await ausJson<{ items: Deal[]; countByStatus: Record<string, number> }>("/api/aus/deals");
                 if (alive) { setItems(d.items ?? []); setCounts(d.countByStatus ?? {}); }
             } catch {
-                if (alive) { setItems([]); setCounts({}); }
+                if (alive) setFailed(true);
             } finally {
                 if (alive) setLoading(false);
             }
@@ -63,7 +65,7 @@ export default function AusDeals() {
 
             {loading ? (
                 <div className="flex items-center justify-center py-24" style={{ color: AUS.muted }}><Loader2 size={22} className="animate-spin" /></div>
-            ) : items.length === 0 ? (
+            ) : failed ? <AusLoadError /> : items.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-2 py-24 text-center" style={{ color: AUS.muted }}>
                     <Handshake size={28} />
                     <p className="text-[14px]">{tr("Hali faol bitim yo'q. Mijozlar bo'limida bosqichni belgilang.")}</p>

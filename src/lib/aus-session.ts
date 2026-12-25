@@ -8,7 +8,7 @@ import { cookies } from "next/headers";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { AUS_COOKIE, verifyAusToken } from "@/lib/aus-auth";
+import { AUS_COOKIE, passwordStamp, verifyAusToken } from "@/lib/aus-auth";
 
 export interface AusAuthCtx {
     uid: string;
@@ -29,9 +29,10 @@ export async function getAusCookieUser(): Promise<AusAuthCtx | null> {
     if (!payload) return null;
     const user = await prisma.ausUser.findUnique({
         where: { id: payload.uid },
-        select: { id: true, username: true, role: true, humoId: true, active: true },
+        select: { id: true, username: true, role: true, humoId: true, active: true, passwordHash: true },
     });
     if (!user || !user.active || user.humoId !== payload.humoId) return null;
+    if (payload.pv && payload.pv !== passwordStamp(user.passwordHash)) return null; // parol almashgan
     return { uid: user.id, username: user.username, role: user.role, humoId: user.humoId, isAdmin: user.role === "admin" };
 }
 

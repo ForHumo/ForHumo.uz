@@ -27,7 +27,7 @@ describe("activityByDay", () => {
   test("oraliqdagi har kun chiqadi, bo'sh kun 0", () => {
     const rows: ActivityRow[] = [
       { ausUserId: "a", type: "SEND", createdAt: d("2026-12-01T09:00:00Z") },
-      { ausUserId: "a", type: "SEND", createdAt: d("2026-12-01T20:00:00Z") },
+      { ausUserId: "a", type: "SEND", createdAt: d("2026-12-01T18:00:00Z") },
     ];
     const out = activityByDay(rows, d("2026-12-01T00:00:00Z"), d("2026-12-03T00:00:00Z"));
     expect(out).toEqual([
@@ -35,6 +35,10 @@ describe("activityByDay", () => {
       { day: "2026-12-02", count: 0 },
       { day: "2026-12-03", count: 0 },
     ]);
+  });
+  test("tungi amal Toshkent kuniga yoziladi (UTC+5)", () => {
+    const out = activityByDay([{ ausUserId: "a", type: "SEND", createdAt: d("2026-12-01T21:00:00Z") }], d("2026-12-01T00:00:00Z"), d("2026-12-02T00:00:00Z"));
+    expect(out.map((x) => x.count)).toEqual([0, 1]);
   });
 });
 

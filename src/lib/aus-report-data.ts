@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getUsdUzsRate } from "@/lib/fx";
 import { buildWorkerCard, type WorkerCard, type WorkerProfileLite } from "@/lib/aus-workers";
 import { buildPayoutRows, DEFAULT_PAY_CONFIG, periodRange, type PaidSnapshot, type PayConfig, type PeriodRange } from "@/lib/aus-pay";
+import { tashkentInstant } from "@/lib/aus-date";
 import { buildReportRows } from "@/lib/aus-report-rows";
 
 const USER_SELECT = { id: true, username: true, role: true, humoId: true, recruitedById: true } as const;
@@ -43,9 +44,14 @@ export async function loadWorkerCards(users: ReportUser[]): Promise<Map<string, 
     return new Map(users.map((u) => [u.id, buildWorkerCard(u, byHumo.get(u.humoId) ?? null)]));
 }
 
-/** Prisma filtri: "all" uchun chegara yo'q. */
+/** Sotuv SANASI uchun Prisma filtri: "all" uchun chegara yo'q. */
 export function dateWhere(range: PeriodRange) {
     return range.start ? { gte: range.start, lte: range.end } : undefined;
+}
+
+/** Aniq VAQTLI yozuvlar (AusActivity.createdAt) uchun — chegara Toshkent yarim tuni. */
+export function instantWhere(range: PeriodRange) {
+    return range.start ? { gte: tashkentInstant(range.start), lte: tashkentInstant(range.end) } : undefined;
 }
 
 /** Davr hisoboti: faol xodimlar + ko'rsatkichlar, o'rin tartibida. */
@@ -55,7 +61,7 @@ export async function loadReport(period: string) {
     const [users, sales, activity, config, fx] = await Promise.all([
         prisma.ausUser.findMany({ where: { active: true }, select: USER_SELECT }),
         prisma.ausSale.findMany({ where: { soldAt: when } }),
-        prisma.ausActivity.findMany({ where: { createdAt: when }, select: { ausUserId: true, type: true, createdAt: true } }),
+        prisma.ausActivity.findMany({ where: { createdAt: instantWhere(range) }, select: { ausUserId: true, type: true, createdAt: true } }),
         loadPayConfig(),
         getUsdUzsRate(),
     ]);

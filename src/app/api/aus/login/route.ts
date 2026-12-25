@@ -2,7 +2,7 @@
 // QULF 2 (Humo ID) layout/route guard'larida tekshiriladi (aus-session.ts).
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { normalizeLoginInput, verifyPassword, hashPassword, signAusToken, AUS_COOKIE, AUS_TTL_MS } from "@/lib/aus-auth";
+import { normalizeLoginInput, verifyPassword, hashPassword, passwordStamp, signAusToken, AUS_COOKIE, AUS_TTL_MS } from "@/lib/aus-auth";
 
 // Topilmagan foydalanuvchida ham verify chaqirib timingni tenglashtiramiz (enumeration yo'q).
 const DUMMY_HASH = hashPassword("aus-dummy-timing-guard");
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     const pwOk = verifyPassword(input.password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !user.active || !pwOk) return NextResponse.json({ error: "invalid" }, { status: 401 });
 
-    const token = signAusToken({ uid: user.id, username: user.username, role: user.role, humoId: user.humoId });
+    const token = signAusToken({ uid: user.id, username: user.username, role: user.role, humoId: user.humoId, pv: passwordStamp(user.passwordHash) });
     const res = NextResponse.json({ ok: true, humoId: user.humoId });
     res.cookies.set(AUS_COOKIE, token, {
         httpOnly: true,

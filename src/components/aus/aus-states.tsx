@@ -1,13 +1,31 @@
 "use client";
 
 // AUS Realtor — yuklanish (yaltiroq skelet) va bo'sh holatlar.
+import { RotateCw, WifiOff } from "lucide-react";
 import { AUS } from "@/lib/aus-theme";
+import { useAusT } from "@/components/aus/use-aus-t";
 
 export function AusEmpty({ icon, text }: { icon: React.ReactNode; text: string }) {
     return (
         <div className="aus-rise flex flex-col items-center justify-center gap-2 py-24 text-center" style={{ color: AUS.muted }}>
             {icon}
             <p className="text-[14px]">{text}</p>
+        </div>
+    );
+}
+
+/** Yuklab bo'lmadi. Sahifa qayta ochiladi: sessiya tugagan bo'lsa kirish oynasi chiqadi. */
+export function AusLoadError() {
+    const tr = useAusT();
+    return (
+        <div className="aus-rise flex flex-col items-center justify-center gap-3 px-4 py-20 text-center" style={{ color: AUS.muted }} role="alert">
+            <WifiOff size={28} />
+            <p className="text-[14px]">{tr("Ma'lumotni yuklab bo'lmadi.")}</p>
+            <button type="button" onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-medium"
+                style={{ background: AUS.surface, border: `1px solid ${AUS.borderStrong}`, color: AUS.ink }}>
+                <RotateCw size={14} /> {tr("Qayta urinish")}
+            </button>
         </div>
     );
 }

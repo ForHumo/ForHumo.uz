@@ -3,11 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAusAuth } from "@/lib/aus-session";
 import { aiAvailable, aiJSON, aiVisionInline } from "@/lib/ai";
 import { normalizeAiFilters, ausAiSystem, parseVoiceJson, type AusAiLang, type AusAiRaw } from "@/lib/aus-ai";
-import { DISTRICTS } from "@/lib/realtor-i18n";
+import { UZ_REGION_NAMES, districtsOfRegion } from "@/lib/uz-regions";
 
 export const maxDuration = 60;
 
 const MAX_AUDIO = 4_000_000; // Vercel so'rov chegarasi 4.5 MB
+// Filtr ro'yxatidagi nomlar: Toshkent shahri va viloyati tumanlari + viloyatlarning o'zi (hammasi emas — so'rov arzon bo'lsin).
+const DISTRICTS = [...districtsOfRegion("Toshkent shahri"), ...districtsOfRegion("Toshkent viloyati"), ...UZ_REGION_NAMES];
 const asLang = (v: unknown): AusAiLang => (v === "ru" || v === "en" ? v : "uz");
 
 export async function POST(req: NextRequest) {

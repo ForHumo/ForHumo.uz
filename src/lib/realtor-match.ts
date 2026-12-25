@@ -4,6 +4,16 @@
 // Score = nechta mezon tekshirilib mos kelgani (ko'proq data rozi = ishonch yuqori).
 
 import type { RealtorListing, RealtorBuyer } from "@prisma/client";
+import { listingArea } from "./aus-area";
+import { districtLabel } from "./aus-district";
+import { usdUzsRate } from "./money";
+import { UZ_REGION_NAMES, regionOfDistrict } from "./uz-regions";
+
+/** Moslash uchun yetadigan ustunlar — butun bazani (45 ming) yengil o'qish mumkin. */
+export const MATCH_SELECT = {
+    id: true, dealType: true, propertyType: true, price: true, currency: true, rooms: true, areaM2: true, district: true,
+} as const;
+export type MatchListing = Pick<RealtorListing, keyof typeof MATCH_SELECT>;
 
 // Mulk turi sinonimlari (uz/ru/en) → yagona kalit
 const PROPERTY_SYNONYMS: Record<string, string> = {
@@ -41,7 +51,7 @@ const DISTRICT_ALIASES: Record<string, string> = {
     "mirzo ulugbek": "mirzo-ulugbek", "mirzoulugbek": "mirzo-ulugbek", "ulugbek": "mirzo-ulugbek",
     "mirzo-ulugbek": "mirzo-ulugbek", "мирзо улугбек": "mirzo-ulugbek", "мирзоулугбек": "mirzo-ulugbek", "улугбек": "mirzo-ulugbek",
     "sergeli": "sergeli", "сергели": "sergeli",
-    "shayxontohur": "shayxontohur", "shayhontohur": "shayxontohur", "shaykhontohur": "shayxontohur",
+    "shayxontohur": "shayxontohur", "shayxontoxur": "shayxontohur", "shayhontohur": "shayxontohur", "shaykhontohur": "shayxontohur",
     "shaykhantakhur": "shayxontohur", "шайхантахур": "shayxontohur", "шайхонтохур": "shayxontohur",
     "olmazor": "olmazor", "almazar": "olmazor", "олмазор": "olmazor", "алмазар": "olmazor",
     "uchtepa": "uchtepa", "учтепа": "uchtepa",
@@ -103,11 +113,40 @@ function normDistrict(s?: string | null): string | null {
     for (const k of DISTRICT_KEYS) {
         if (padded.includes(` ${k} `)) return DISTRICT_ALIASES[k];
     }
-    // Deklinatsiya/qo'shimcha (masalan "сергелийский" ⊃ "сергели") — uzun kalit substring sifatida
+    // Deklinatsiya/qo'shimcha (masalan "сергелийский" ⊃ "сергели") — so'z BOSHIDAN ("yuqorichirchiq" ≠ "chirchiq")
     for (const k of DISTRICT_KEYS) {
-        if (k.length >= 6 && c.includes(k)) return DISTRICT_ALIASES[k];
+        if (k.length >= 6 && padded.includes(` ${k}`)) return DISTRICT_ALIASES[k];
     }
-    return c;
+    return districtLabel(s) ?? c;
+}
+
+// Bir xil matn minglab juftlikda qaytariladi — natija eslab qolinadi.
+function memo<T>(fn: (s?: string | null) => T): (s?: string | null) => T {
+    const cache = new Map<string, T>();
+    return (s) => {
+        const k = s ?? "";
+        const hit = cache.get(k);
+        if (hit !== undefined) return hit;
+        const v = fn(s);
+        if (cache.size < 5000) cache.set(k, v);
+        return v;
+    };
+}
+const typeOf = memo(normType);
+const districtOf = memo(normDistrict);
+const currencyOf = memo(normCurrency);
+
+/** Tuman mosmi? Mijoz butun viloyatni so'ragan bo'lsa — shu viloyatning har tumani mos. */
+function sameDistrict(listing: string | null | undefined, buyer: string | null | undefined): boolean {
+    if (buyer && UZ_REGION_NAMES.includes(buyer)) return regionOfDistrict(districtLabel(listing) ?? "") === buyer;
+    return districtOf(listing) === districtOf(buyer);
+}
+
+/** E'lon narxini mijoz byudjeti valyutasiga o'giradi (valyuta noma'lum bo'lsa — o'zgarishsiz). */
+function priceIn(price: number, from: string | null, to: string | null, rate: number): number {
+    const a = currencyOf(from), b = currencyOf(to);
+    if (!a || !b || a === b) return price;
+    return a === "USD" ? price * rate : price / rate;
 }
 
 // Erkin matndan (masalan joymee xaridor sarlavhasi "...яшнобод туманидан") istalgan tumanni
@@ -123,7 +162,7 @@ export function extractDistrict(text?: string | null): string | null {
     if (!c) return null;
     const padded = ` ${c} `;
     for (const k of DISTRICT_KEYS) { if (padded.includes(` ${k} `)) return DISTRICT_ALIASES[k]; }
-    for (const k of DISTRICT_KEYS) { if (k.length >= 6 && c.includes(k)) return DISTRICT_ALIASES[k]; }
+    for (const k of DISTRICT_KEYS) { if (k.length >= 6 && padded.includes(` ${k}`)) return DISTRICT_ALIASES[k]; }
     return null;
 }
 
@@ -135,8 +174,8 @@ function normCurrency(s?: string | null): "USD" | "UZS" | null {
     return null;
 }
 
-export interface Match {
-    listing: RealtorListing;
+export interface Match<L = RealtorListing> {
+    listing: L;
     buyer: RealtorBuyer;
     score: number;        // 0..1 — mos-kuch (nechta mezon), BELGI uchun
     reasons: string[];
@@ -156,7 +195,7 @@ function priceCloseness(price: number, min: number | null, max: number | null): 
 }
 
 // Bitta juftlik mosmi? mos bo'lsa {score, reasons}, aks holda null.
-export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { score: number; reasons: string[]; rank: number } | null {
+export function scoreMatch(listing: MatchListing, buyer: RealtorBuyer, rate = usdUzsRate()): { score: number; reasons: string[]; rank: number } | null {
     // 0) Deal turi — sotuv/ijara HECH QACHON aralashmasin (qattiq darvoza, mezon sifatida sanalmaydi)
     if ((listing.dealType || "SALE") !== (buyer.dealType || "SALE")) return null;
 
@@ -164,32 +203,28 @@ export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { scor
     let closeness = 0;
 
     // 1) Mulk turi — ikkala tomonda bor bo'lsa, mos kelishi shart
-    const lt = normType(listing.propertyType);
-    const bt = normType(buyer.propertyType);
+    const lt = typeOf(listing.propertyType);
+    const bt = typeOf(buyer.propertyType);
     if (lt && bt) {
         if (lt !== bt) return null;
         reasons.push("mulk turi mos");
     }
 
-    // 2) Tuman — bor bo'lsa, mos (bir-birini o'z ichiga olsa ham)
-    const ld = normDistrict(listing.district);
-    const bd = normDistrict(buyer.district);
-    if (ld && bd) {
-        if (!(ld === bd || ld.includes(bd) || bd.includes(ld))) return null;
+    // 2) Tuman — bor bo'lsa, mos bo'lishi shart
+    if (listing.district && buyer.district) {
+        if (!sameDistrict(listing.district, buyer.district)) return null;
         reasons.push("tuman mos");
     }
 
-    // 3+4) Narx byudjet ichida — narx va byudjet bor bo'lsa (valyuta bir xil bo'lishi kerak)
+    // 3+4) Narx byudjet ichida — narx va byudjet bor bo'lsa (valyuta boshqa bo'lsa kurs bilan)
     if (listing.price != null && (buyer.budgetMin != null || buyer.budgetMax != null)) {
-        const lc = normCurrency(listing.currency);
-        const bc = normCurrency(buyer.currency);
-        if (lc && bc && lc !== bc) return null;       // valyuta mos emas → solishtirib bo'lmaydi
+        const price = priceIn(listing.price, listing.currency, buyer.currency, rate);
         const min = buyer.budgetMin ?? 0;
         const max = buyer.budgetMax ?? Infinity;
         const tol = 0.05;                              // ±5% chegara tolerantligi
-        if (listing.price < min * (1 - tol) || listing.price > max * (1 + tol)) return null;
+        if (price < min * (1 - tol) || price > max * (1 + tol)) return null;
         reasons.push("narx byudjet ichida");
-        closeness = priceCloseness(listing.price, buyer.budgetMin, buyer.budgetMax);
+        closeness = priceCloseness(price, buyer.budgetMin, buyer.budgetMax);
     }
 
     // 5) Xona soni — bor bo'lsa, ±1 tolerant
@@ -200,10 +235,11 @@ export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { scor
 
     // 6) Maydon (m²) — e'lon maydoni xaridor istagan oraliqda (±10% tolerant)
     if (listing.areaM2 != null && (buyer.areaMin != null || buyer.areaMax != null)) {
+        const area = listingArea(listing)?.m2 ?? listing.areaM2; // hovlida Joymee sotix yozadi
         const amin = buyer.areaMin ?? 0;
         const amax = buyer.areaMax ?? Infinity;
         const tol = 0.10;
-        if (listing.areaM2 < amin * (1 - tol) || listing.areaM2 > amax * (1 + tol)) return null;
+        if (area < amin * (1 - tol) || area > amax * (1 + tol)) return null;
         reasons.push("maydon mos");
     }
 
@@ -219,31 +255,27 @@ export function scoreMatch(listing: RealtorListing, buyer: RealtorBuyer): { scor
 // 1 "anchor" mos + (anchor + noma'lum-lekin-mos-bo'lishi-mumkin) >= 2 bo'lsa nomzod → detal
 // (telefon) olishga arziydi. Ma'lum maydon qarama-qarshi bo'lsa — darhol rad. Shunda faqat
 // kam sonli e'lon detal oladi (60s limitiga sig'adi), lekin mos e'lon o'tkazib yuborilmaydi.
-export function prelimCandidate(listing: RealtorListing, buyer: RealtorBuyer): boolean {
+export function prelimCandidate(listing: RealtorListing, buyer: RealtorBuyer, rate = usdUzsRate()): boolean {
     if ((listing.dealType || "SALE") !== (buyer.dealType || "SALE")) return false;  // sotuv/ijara darvozasi
     let anchored = 0;   // ishonchli maydon aniq mos
     let potential = 0;  // noma'lum (detaldan keladigan) — mos bo'lishi mumkin
 
     // Mulk turi
-    const lt = normType(listing.propertyType);
-    const bt = normType(buyer.propertyType);
+    const lt = typeOf(listing.propertyType);
+    const bt = typeOf(buyer.propertyType);
     if (lt && bt) { if (lt !== bt) return false; potential++; }
     else if (bt && !lt) potential++;
 
     // Tuman (ishonchli — address_line'dan)
-    const ld = normDistrict(listing.district);
-    const bd = normDistrict(buyer.district);
-    if (ld && bd) { if (!(ld === bd || ld.includes(bd) || bd.includes(ld))) return false; anchored++; }
-    else if (bd && !ld) potential++;
+    if (listing.district && buyer.district) { if (!sameDistrict(listing.district, buyer.district)) return false; anchored++; }
+    else if (buyer.district && !listing.district) potential++;
 
     // Narx (ishonchli — pricing'dan)
     if (listing.price != null && (buyer.budgetMin != null || buyer.budgetMax != null)) {
-        const lc = normCurrency(listing.currency);
-        const bc = normCurrency(buyer.currency);
-        if (lc && bc && lc !== bc) return false;
+        const price = priceIn(listing.price, listing.currency, buyer.currency, rate);
         const min = buyer.budgetMin ?? 0;
         const max = buyer.budgetMax ?? Infinity;
-        if (listing.price < min * 0.95 || listing.price > max * 1.05) return false;
+        if (price < min * 0.95 || price > max * 1.05) return false;
         anchored++;
     } else if ((buyer.budgetMin != null || buyer.budgetMax != null) && listing.price == null) potential++;
 
@@ -266,15 +298,17 @@ export function prelimCandidates(listings: RealtorListing[], buyers: RealtorBuye
     return listings.filter((l) => buyers.some((b) => prelimCandidate(l, b)));
 }
 
-// Barcha sotuv × xaridor juftliklaridan mos kelganlarini score bo'yicha qaytaradi.
-export function findMatches(listings: RealtorListing[], buyers: RealtorBuyer[], limit = 100): Match[] {
-    const matches: Match[] = [];
+// Barcha e'lon × xaridor juftliklaridan eng yaxshi `limit` tasini qaytaradi. Butun baza (45 ming × yuzlab
+// mijoz) uchun: oraliq natija vaqti-vaqti bilan qirqiladi, xotira to'lib ketmaydi.
+export function findMatches<L extends MatchListing>(listings: L[], buyers: RealtorBuyer[], limit = 100, rate = usdUzsRate()): Match<L>[] {
+    const byRank = (a: Match<L>, b: Match<L>) => b.rank - a.rank;
+    let matches: Match<L>[] = [];
     for (const listing of listings) {
         for (const buyer of buyers) {
-            const r = scoreMatch(listing, buyer);
-            if (r) matches.push({ listing, buyer, score: r.score, reasons: r.reasons, rank: r.rank });
+            const r = scoreMatch(listing, buyer, rate);
+            if (r) matches.push({ listing, buyer, ...r });
         }
+        if (matches.length > limit * 4 + 1000) matches = matches.sort(byRank).slice(0, limit);
     }
-    matches.sort((a, b) => b.rank - a.rank);   // narx-yaqinligi bilan tartiblangan
-    return matches.slice(0, limit);
+    return matches.sort(byRank).slice(0, limit);
 }

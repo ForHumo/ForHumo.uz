@@ -22,7 +22,7 @@ export default function AusListingCard({ l, index = 0, onTrashed }: { l: AusList
         areaText(l, tr("sotix")),
         l.floor ? tr("{0}-qavat", l.floor) : null,
     ].filter(Boolean).join(" · ");
-    const loc = [l.district, l.addressText].filter(Boolean).join(", ") || "Manzil ko'rsatilmagan";
+    const loc = [l.district, l.addressText].filter(Boolean).join(", ") || tr("Manzil ko'rsatilmagan");
 
     return (
         <div className="aus-rise relative" style={{ "--i": index } as React.CSSProperties}>

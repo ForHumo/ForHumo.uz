@@ -71,6 +71,8 @@ export default function AusSaleForm({
         buyer_required: "Mijoz rieltorini tanlang.",
         buyer_not_found: "Mijoz rieltori topilmadi.",
         soldAt_invalid: "Sana noto'g'ri.",
+        soldAt_future: "Sotuv sanasi kelajakda bo'lishi mumkin emas.",
+        lister_not_found: "Uy rieltori topilmadi.",
         invalid_body: "Ma'lumot yaroqsiz.",
     };
 

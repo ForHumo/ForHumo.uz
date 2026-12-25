@@ -5,6 +5,8 @@
 import { prisma } from "@/lib/prisma";
 import { hideTrashed } from "@/lib/aus-trash-data";
 import { findMatches, scoreMatch, type Match } from "@/lib/realtor-match";
+import { matchBuyers } from "@/lib/realtor-match-data";
+import { applyImport, reuseBuyerIds, type ImportRow } from "@/lib/realtor-import";
 import { watermarkTiled } from "@/lib/realtor-watermark";
 import { aiText, aiJSON, aiAvailable } from "@/lib/ai";
 import { Prisma, type RealtorListing, type RealtorBuyer } from "@prisma/client";
@@ -205,12 +207,16 @@ export async function tg(method: string, body: Record<string, unknown>): Promise
         return await r.json().catch(() => null);
     } catch { return null; }
 }
-export async function sendMessage(chatId: number | string, text: string) {
+/** Hamma bo'lak yetib borsa true (bloklangan bot yoki noto'g'ri chat → false). */
+export async function sendMessage(chatId: number | string, text: string): Promise<boolean> {
     // Telegram 4096 belgi cheklovi — uzun bo'lsa bo'laklaymiz
     const chunks = splitText(text, 4000);
+    let ok = true;
     for (const c of chunks) {
-        await tg("sendMessage", { chat_id: chatId, text: c, parse_mode: "HTML", disable_web_page_preview: true });
+        const r = await tg("sendMessage", { chat_id: chatId, text: c, parse_mode: "HTML", disable_web_page_preview: true }) as { ok?: boolean } | null;
+        ok = !!r?.ok && ok;
     }
+    return ok;
 }
 function splitText(text: string, max: number): string[] {
     if (text.length <= max) return [text];
@@ -363,7 +369,7 @@ function headerMap(header: string[]): Record<string, number> {
 async function withSerializableRetry(fn: (tx: Prisma.TransactionClient) => Promise<void>): Promise<void> {
     for (let attempt = 0; ; attempt++) {
         try {
-            await prisma.$transaction(fn, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+            await prisma.$transaction(fn, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 45_000, maxWait: 10_000 });
             return;
         } catch (e) {
             const code = (e as { code?: string })?.code;
@@ -373,9 +379,44 @@ async function withSerializableRetry(fn: (tx: Prisma.TransactionClient) => Promi
     }
 }
 
+/** "narx" ustunli sotuv/ijara CSV qatorlari → bazaga yoziladigan ko'rinish (bot va skript shu bittasini ishlatadi). */
+function saleRows(h: Record<string, number>, body: string[][]): ImportRow[] {
+    const get = (r: string[], key: string) => (h[key] != null ? (r[h[key]] ?? "").trim() : "");
+    return body.map((r) => ({
+        link: get(r, "link") || null,
+        dealType: get(r, "bitim").toUpperCase() === "RENT" ? "RENT" : "SALE",
+        propertyType: get(r, "mulk_turi") || null,
+        price: num(get(r, "narx") || get(r, "price")),
+        currency: get(r, "valyuta") || null,
+        rooms: intOrNull(get(r, "xonalar")),
+        areaM2: num(get(r, "maydon_m2")),
+        floor: get(r, "qavat") || null,
+        district: get(r, "tuman") || null,
+        addressText: get(r, "manzil_matn") || null,
+        lat: num(get(r, "lat")),
+        lng: num(get(r, "lng")),
+        condition: get(r, "holati") || null,
+        description: get(r, "tavsif") || null,
+        sellerName: get(r, "sotuvchi_ismi") || null,
+        phone: get(r, "telefon") || null,
+        postedBy: get(r, "kim") || null,
+        photos: photos(get(r, "rasmlar")),
+        listedAt: dateOrNull(get(r, "sana")),
+    }));
+}
+
+/** Skript uchun: CSV matni → qatorlar ("narx" ustuni bo'lmasa null). */
+export function parseSaleCsv(text: string): ImportRow[] | null {
+    const rows = parseCsv(text);
+    const h = headerMap(rows[0] ?? []);
+    return "narx" in h ? saleRows(h, rows.slice(1)) : null;
+}
+
 export interface ImportResult { kind: "sale" | "buyer" | "unknown"; count: number }
 
-// CSV matnini import qiladi — turini header'dan aniqlaydi, snapshot'ni ALMASHTIRADI.
+const MGR_MARK = "👔"; // botda menejer kiritgan mijoz izohining boshi
+
+// CSV matnini import qiladi — turini header'dan aniqlaydi, e'lonlarni almashtiradi (qoidalar: realtor-import.ts).
 export async function importCsv(text: string): Promise<ImportResult> {
     const rows = parseCsv(text);
     if (rows.length < 2) return { kind: "unknown", count: 0 };
@@ -394,6 +435,7 @@ export async function importCsv(text: string): Promise<ImportResult> {
             const addr = get(r, "address");
             const cover = get(r, "cover image") || get(r, "cover_image");
             return {
+                dealType: "SALE",
                 link: get(r, "listing url") || get(r, "listing_url") || get(r, "origin url") || null,
                 propertyType: typeFromTitle(title),
                 price: num(priceStr),
@@ -413,10 +455,7 @@ export async function importCsv(text: string): Promise<ImportResult> {
                 photos: cover && /^https?:\/\//.test(cover) ? [cover] : [],
             };
         });
-        await withSerializableRetry(async (tx) => {
-            await tx.realtorListing.deleteMany({});
-            await tx.realtorListing.createMany({ data });
-        });
+        await withSerializableRetry(async (tx) => { await applyImport(tx, data); });
         return { kind: "sale", count: data.length };
     }
 
@@ -440,37 +479,19 @@ export async function importCsv(text: string): Promise<ImportResult> {
             note: get(r, "izoh") || null,
         }));
         await withSerializableRetry(async (tx) => {
-            await tx.realtorBuyer.deleteMany({ where: { sourceId: null, telegramChatId: null } }); // faqat CSV mijozlar; Joymee (sourceId) va Telegram obunachilar (telegramChatId) qoladi
-            await tx.realtorBuyer.createMany({ data });
+            // Faqat CSV mijozlar almashadi; Joymee (sourceId), Telegram obunachi, xodim (ausOwnerId) va
+            // botda menejer kiritgan (izohi MGR_MARK bilan boshlanadi) mijozlar qoladi.
+            const csvOnly = { sourceId: null, telegramChatId: null, ausOwnerId: null, OR: [{ note: null }, { NOT: { note: { startsWith: MGR_MARK } } }] };
+            const old = await tx.realtorBuyer.findMany({ where: csvOnly, select: { id: true, phone: true } });
+            await tx.realtorBuyer.deleteMany({ where: csvOnly });
+            await tx.realtorBuyer.createMany({ data: reuseBuyerIds(old, data) });
         });
         return { kind: "buyer", count: data.length };
     }
 
     if (isSale) {
-        const data = body.map((r) => ({
-            link: get(r, "link") || null,
-            propertyType: get(r, "mulk_turi") || null,
-            price: num(get(r, "narx") || get(r, "price")),
-            currency: get(r, "valyuta") || null,
-            rooms: intOrNull(get(r, "xonalar")),
-            areaM2: num(get(r, "maydon_m2")),
-            floor: get(r, "qavat") || null,
-            district: get(r, "tuman") || null,
-            addressText: get(r, "manzil_matn") || null,
-            lat: num(get(r, "lat")),
-            lng: num(get(r, "lng")),
-            condition: get(r, "holati") || null,
-            description: get(r, "tavsif") || null,
-            sellerName: get(r, "sotuvchi_ismi") || null,
-            phone: get(r, "telefon") || null,
-            postedBy: get(r, "kim") || null,
-            photos: photos(get(r, "rasmlar")),
-            listedAt: dateOrNull(get(r, "sana")),
-        }));
-        await withSerializableRetry(async (tx) => {
-            await tx.realtorListing.deleteMany({});
-            await tx.realtorListing.createMany({ data });
-        });
+        const data = saleRows(h, body);
+        await withSerializableRetry(async (tx) => { await applyImport(tx, data); });
         return { kind: "sale", count: data.length };
     }
 
@@ -565,13 +586,13 @@ function buyerLine(lang: Lang, b: RealtorBuyer, reasons: string[], score: number
 export interface DailyReport { text: string; photos: { url: string; caption: string }[] }
 
 export async function buildDailyReport(maxListings = 40, lang: Lang = "uz"): Promise<DailyReport> {
-    const [listings, buyers] = await Promise.all([
-        prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 }),
-        prisma.realtorBuyer.findMany({ take: 2000 }),
+    const buyers = await prisma.realtorBuyer.findMany();
+    const [{ matches, listingCount }, last] = await Promise.all([
+        matchBuyers(buyers, 1000),
+        prisma.realtorListing.aggregate({ _max: { importedAt: true } }),
     ]);
-    const matches = findMatches(listings, buyers, 1000);
     const today = new Date().toLocaleDateString("uz-UZ");
-    const times = [...listings, ...buyers].map((r) => r.importedAt.getTime());
+    const times = [...buyers.map((r) => r.importedAt.getTime()), last._max.importedAt?.getTime() ?? 0];
     const newest = times.length ? Math.max(...times) : 0;
     const ageH = newest ? (Date.now() - newest) / 3600000 : 0;
     const freshness = newest ? "\n" + t(lang, "r.freshness", { time: new Date(newest).toLocaleString("uz-UZ") }) : "";
@@ -584,7 +605,7 @@ export async function buildDailyReport(maxListings = 40, lang: Lang = "uz"): Pro
         g.buyers.push({ buyer: m.buyer, reasons: m.reasons, score: m.score });
     }
 
-    const counts = `${t(lang, "r.c.sale")}: ${listings.length} · ${t(lang, "r.c.buyer")}: ${buyers.length} · ${t(lang, "r.c.match")}: ${matches.length} · ${t(lang, "r.c.listing")}: ${groups.size}`;
+    const counts = `${t(lang, "r.c.sale")}: ${listingCount} · ${t(lang, "r.c.buyer")}: ${buyers.length} · ${t(lang, "r.c.match")}: ${matches.length} · ${t(lang, "r.c.listing")}: ${groups.size}`;
     const head = `${t(lang, "r.report.header", { today })}${stale}\n${counts}${freshness}\n`;
 
     if (!groups.size) return { text: head + "\n" + t(lang, "r.none"), photos: [] };
@@ -1585,13 +1606,12 @@ async function mgrFinalize(chatId: number | string, lang: Lang, managerName: str
             budgetMax: d.budgetMax ?? undefined,
             rooms: d.rooms ?? undefined,
             requestedAt: new Date(),
-            note: `👔 ${managerName || "menejer"} (id ${chatId})`,
+            note: `${MGR_MARK} ${managerName || "menejer"} (id ${chatId})`,
         },
     });
     await mgrClear(chatId);
 
-    const listings = await prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 });
-    const matches = findMatches(listings, [buyer], 50);
+    const { matches } = await matchBuyers([buyer], 50);
 
     const dealers = await dealerChatIds();
     for (const did of dealers) {
@@ -1617,8 +1637,7 @@ async function handleFindHouses(cq: TgCallbackQuery): Promise<void> {
     if (!m || chatId == null) return;
     const buyer = await prisma.realtorBuyer.findUnique({ where: { id: m[1] } });
     if (!buyer) { await sendMessage(chatId, t(lang, "notfound")); return; }
-    const listings = await prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 });
-    const matches = findMatches(listings, [buyer], 50);
+    const { matches } = await matchBuyers([buyer], 50);
     const n = await sendMatchCards(chatId, matches, { lang, header: "🏘 " + t(lang, "mgr.matches.header"), max: 10, silentIfEmpty: true });
     if (!n) await sendMessage(chatId, t(lang, "mgr.nomatch"));
 }
@@ -1684,8 +1703,7 @@ export async function sendListingSelection(
     }
 
     if (plan.text) {
-        await sendMessage(chatId, esc(plan.text));
-        okAny = true;
+        okAny = (await sendMessage(chatId, esc(plan.text))) || okAny;
     }
 
     if (plan.location) {

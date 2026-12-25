@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { useAusT } from "@/components/aus/use-aus-t";
-import { Users, Plus, Loader2, ShieldAlert, Check, Copy, X } from "lucide-react";
+import { Users, Plus, Loader2, ShieldAlert, Check, Copy, X, KeyRound, UserX, UserCheck } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
+import { AusHttpError, ausJson } from "@/components/aus/aus-fetch";
+import { AusLoadError } from "@/components/aus/aus-states";
 import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
 
 type AusUserRow = { id: string; username: string; role: string; humoId: string; telegramId: string | null; active: boolean; createdAt: string; recruitedById: string | null };
-type Created = { username: string; password: string; generated: boolean };
+type Created = { username: string; password: string; reset?: boolean };
+type Action = "password" | "off" | "on";
 
 const CUSTOM = "__custom__";
 const ROLE_OPTS: AusOpt[] = [
@@ -29,27 +32,50 @@ const ROLE_LABEL: Record<string, string> = {
 export default function AusAdmin() {
     const tr = useAusT();
     const [users, setUsers] = useState<AusUserRow[]>([]);
-    const [state, setState] = useState<"loading" | "ok" | "denied">("loading");
+    const [state, setState] = useState<"loading" | "ok" | "denied" | "error">("loading");
     const [showForm, setShowForm] = useState(false);
     const [created, setCreated] = useState<Created | null>(null);
+    const [me, setMe] = useState("");
+    const [ask, setAsk] = useState<{ id: string; action: Action } | null>(null); // ikki bosqichli tasdiq
+    const [busy, setBusy] = useState(false);
+    const [actErr, setActErr] = useState(false);
 
     async function load() {
         setState("loading");
         try {
-            const r = await fetch("/api/aus/users");
-            if (r.status === 403) { setState("denied"); return; }
-            const d = (await r.json()) as { items: AusUserRow[] };
+            const d = await ausJson<{ items: AusUserRow[]; me: string }>("/api/aus/users");
             setUsers(d.items ?? []);
+            setMe(d.me);
             setState("ok");
-        } catch {
-            setState("denied");
+        } catch (e) {
+            setState(e instanceof AusHttpError && e.status === 403 ? "denied" : "error");
         }
     }
     useEffect(() => { load(); }, []);
 
+    async function run(u: AusUserRow, action: Action) {
+        setBusy(true);
+        setActErr(false);
+        try {
+            const d = await ausJson<{ password?: string }>(`/api/aus/users/${u.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(action === "password" ? { resetPassword: true } : { active: action === "on" }),
+            });
+            if (action === "password") setCreated({ username: u.username, password: d.password ?? "", reset: true });
+            else setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, active: action === "on" } : x)));
+            setAsk(null);
+        } catch {
+            setActErr(true);
+        } finally {
+            setBusy(false);
+        }
+    }
+
     if (state === "loading") {
         return <div className="flex items-center justify-center py-28" style={{ color: AUS.muted }}><Loader2 size={24} className="animate-spin" /></div>;
     }
+    if (state === "error") return <AusLoadError />;
     if (state === "denied") {
         return (
             <div className="mx-auto flex max-w-[520px] flex-col items-center gap-2 px-4 py-24 text-center">
@@ -80,7 +106,7 @@ export default function AusAdmin() {
 
             <div className="mt-4 overflow-hidden rounded-xl" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
                 {users.map((u, i) => (
-                    <div key={u.id} className="flex items-center justify-between gap-3 px-4 py-3" style={{ borderTop: i ? `1px solid ${AUS.border}` : "none" }}>
+                    <div key={u.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" style={{ borderTop: i ? `1px solid ${AUS.border}` : "none" }}>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
                                 <span className="truncate text-[14px] font-medium">@{u.username}</span>
@@ -100,10 +126,41 @@ export default function AusAdmin() {
                                 )}
                             </div>
                         </div>
+                        {ask?.id === u.id ? (
+                            <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                                <span style={{ color: actErr ? AUS.danger : AUS.ink2 }}>
+                                    {actErr ? tr("Bajarilmadi. Qayta urinib ko'ring.")
+                                        : ask.action === "password" ? tr("Eski parol ishlamay qoladi. Yangi parol berilsinmi?")
+                                        : ask.action === "off" ? tr("Xodim darhol tizimdan chiqariladi. O'chirilsinmi?")
+                                        : tr("Xodim yana kira oladi. Yoqilsinmi?")}
+                                </span>
+                                <button type="button" onClick={() => run(u, ask.action)} disabled={busy}
+                                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold disabled:opacity-50" style={{ background: AUS.bronze, color: AUS.onBronze }}>
+                                    {busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} {tr("Tasdiqlash")}
+                                </button>
+                                <button type="button" onClick={() => setAsk(null)} disabled={busy} className="rounded-lg px-3 py-1.5" style={{ border: `1px solid ${AUS.border}`, color: AUS.ink2 }}>{tr("Bekor qilish")}</button>
+                            </div>
+                        ) : (
+                            <div className="flex items-center gap-2">
+                                <RowBtn icon={<KeyRound size={13} />} label={tr("Yangi parol")} onClick={() => { setActErr(false); setAsk({ id: u.id, action: "password" }); }} />
+                                {u.id !== me && (u.active
+                                    ? <RowBtn icon={<UserX size={13} />} label={tr("O'chirish")} danger onClick={() => { setActErr(false); setAsk({ id: u.id, action: "off" }); }} />
+                                    : <RowBtn icon={<UserCheck size={13} />} label={tr("Yoqish")} onClick={() => { setActErr(false); setAsk({ id: u.id, action: "on" }); }} />)}
+                            </div>
+                        )}
                     </div>
                 ))}
             </div>
         </div>
+    );
+}
+
+function RowBtn({ icon, label, danger, onClick }: { icon: React.ReactNode; label: string; danger?: boolean; onClick: () => void }) {
+    return (
+        <button type="button" onClick={onClick} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium hover:bg-[var(--aus-hover)]"
+            style={{ border: `1px solid ${AUS.border}`, color: danger ? AUS.danger : AUS.ink2 }}>
+            {icon} {label}
+        </button>
     );
 }
 
@@ -129,6 +186,8 @@ function CreateForm({ users, onClose, onCreated }: { users: AusUserRow[]; onClos
         humoid_invalid: "Humo ID formati: UZ + 7 raqam.",
         role_invalid: "Rol yaroqsiz.",
         username_taken: "Bu username band.",
+        password_short: "Parol kamida 6 belgi bo'lsin.",
+        telegram_invalid: "Telegram ID faqat raqamlardan iborat bo'ladi.",
         invalid: "Ma'lumot yaroqsiz.",
     };
 
@@ -142,9 +201,9 @@ function CreateForm({ users, onClose, onCreated }: { users: AusUserRow[]; onClos
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ username, humoId, role: effectiveRole, telegramId: telegramId || undefined, recruitedById: recruitedById || undefined, password: password || undefined }),
             });
-            const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; user?: { username: string }; password?: string; generated?: boolean };
+            const d = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; user?: { username: string }; password?: string };
             if (r.ok && d.ok && d.user) {
-                onCreated({ username: d.user.username, password: d.password ?? "", generated: !!d.generated });
+                onCreated({ username: d.user.username, password: d.password ?? "" });
             } else {
                 setErr(tr(ERR[d.error ?? "invalid"] ?? "Xato."));
             }
@@ -213,7 +272,7 @@ function CredentialBox({ created, onDismiss }: { created: Created; onDismiss: ()
     return (
         <div className="mt-4 rounded-xl p-4" style={{ background: AUS.bronzeSoft, border: `1px solid ${AUS.bronze}` }}>
             <div className="flex items-center justify-between">
-                <span className="text-[13px] font-semibold" style={{ color: AUS.bronzeDark }}>{tr("Foydalanuvchi yaratildi — parolni hozir saqlang")}</span>
+                <span className="text-[13px] font-semibold" style={{ color: AUS.bronzeDark }}>{created.reset ? tr("Yangi parol tayyor — hozir saqlang") : tr("Foydalanuvchi yaratildi — parolni hozir saqlang")}</span>
                 <button onClick={onDismiss} aria-label={tr("Yopish")} className="rounded p-1"><X size={15} /></button>
             </div>
             <p className="mt-1 text-[12px]" style={{ color: AUS.ink2 }}>{tr("Parol boshqa ko'rsatilmaydi. Foydalanuvchiga bering.")}</p>

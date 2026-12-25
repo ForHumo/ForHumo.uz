@@ -6,19 +6,26 @@ describe("buildListingWhere", () => {
     it("filtrlarni where'ga o'giradi", () => {
         const w = buildListingWhere({ deal: "SALE", district: "Yunusobod", minPrice: "50000" });
         expect(w.dealType).toBe("SALE");
-        expect(w.price).toMatchObject({ gte: 50000 });
         expect(Array.isArray(w.AND)).toBe(true);
     });
     it("tumanni UZ+RU tokenlar bilan moslaydi (scraper aralash yozadi — RU qiymat ham topilsin)", () => {
         const w = buildListingWhere({ district: "Mirzo Ulug'bek" });
         const and = w.AND as Prisma.RealtorListingWhereInput[];
-        const or = (and[0] as { OR: Array<Record<string, { contains?: string }>> }).OR;
-        const hasRu = or.some((c) => c.district?.contains?.includes("улугбек") || c.addressText?.contains?.includes("улугбек"));
+        const or = (and[0] as { OR: Array<Record<string, { startsWith?: string } | null>> }).OR;
+        const hasRu = or.some((c) => c.district?.startsWith?.includes("улугбек"));
         expect(hasRu).toBe(true);
     });
-    it("narx oralig'ini gte/lte bilan quradi", () => {
-        const w = buildListingWhere({ minPrice: "100", maxPrice: "900" });
-        expect(w.price).toMatchObject({ gte: 100, lte: 900 });
+    it("narx dollarda beriladi, so'mdagi e'lon kurs bilan solishtiriladi", () => {
+        const w = buildListingWhere({ minPrice: "100", maxPrice: "900" }, 12000);
+        expect(w.AND).toEqual([{ OR: [
+            { currency: { in: ["y.e", "$", "USD"], mode: "insensitive" }, price: { gte: 100, lte: 900 } },
+            { NOT: { currency: { in: ["y.e", "$", "USD"], mode: "insensitive" } }, price: { gte: 1_200_000, lte: 10_800_000 } },
+            { currency: null, price: { gte: 1_200_000, lte: 10_800_000 } },
+        ] }]);
+    });
+    it("6 xona tanlansa 6 va undan ko'p chiqadi", () => {
+        expect(buildListingWhere({ rooms: "6" }).AND).toEqual([{ OR: [{ rooms: { gte: 6 } }] }]);
+        expect(buildListingWhere({ rooms: "2,6" }).AND).toEqual([{ OR: [{ rooms: { in: [2] } }, { rooms: { gte: 6 } }] }]);
     });
     it("yaroqsiz qiymatlarni e'tiborsiz qoldiradi, q bo'yicha OR quradi", () => {
         const w = buildListingWhere({ deal: "X", rooms: "abc", q: "chorsu" });

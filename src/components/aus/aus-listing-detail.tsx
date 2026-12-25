@@ -10,6 +10,8 @@ import { useAusCurrency } from "@/components/aus/use-aus-currency";
 import { listingGeo, geoWithJitter, districtCentroid } from "@/lib/aus-geo";
 import { areaText } from "@/lib/aus-area";
 import { formatListedDate } from "@/lib/aus-date";
+import { AusHttpError, ausJson } from "@/components/aus/aus-fetch";
+import { AusLoadError } from "@/components/aus/aus-states";
 import AusListingActions from "@/components/aus/aus-listing-actions";
 import PhoneCopy from "@/components/aus/phone-copy";
 import AusSendPanel from "@/components/aus/aus-send-panel";
@@ -25,7 +27,7 @@ export default function AusListingDetail({ id }: { id: string }) {
     const tr = useAusT();
     const [listing, setListing] = useState<AusListingDTO | null>(null);
     const [areaBuyers, setAreaBuyers] = useState<AreaBuyer[]>([]);
-    const [state, setState] = useState<"loading" | "ok" | "notfound">("loading");
+    const [state, setState] = useState<"loading" | "ok" | "notfound" | "error">("loading");
     const [view, setView] = useState(0);
     const [selected, setSelected] = useState<Set<number>>(new Set());
     const [trash, setTrash] = useState<TrashInfo | null>(null);
@@ -39,17 +41,15 @@ export default function AusListingDetail({ id }: { id: string }) {
         let alive = true;
         (async () => {
             try {
-                const r = await fetch(`/api/aus/listings/${id}`);
-                if (!r.ok) { if (alive) setState("notfound"); return; }
-                const d = (await r.json()) as { listing: AusListingDTO; areaBuyers?: AreaBuyer[]; trash?: TrashInfo | null };
+                const d = await ausJson<{ listing: AusListingDTO; areaBuyers?: AreaBuyer[]; trash?: TrashInfo | null }>(`/api/aus/listings/${id}`);
                 if (!alive) return;
                 setListing(d.listing);
                 setTrash(d.trash ?? null);
                 setAreaBuyers(d.areaBuyers ?? []);
                 setSelected(new Set(d.listing.photos.map((_, i) => i)));
                 setState("ok");
-            } catch {
-                if (alive) setState("notfound");
+            } catch (e) {
+                if (alive) setState(e instanceof AusHttpError && e.status === 404 ? "notfound" : "error");
             }
         })();
         return () => { alive = false; };
@@ -102,6 +102,7 @@ export default function AusListingDetail({ id }: { id: string }) {
     if (state === "loading") {
         return <div className="flex items-center justify-center py-28" style={{ color: AUS.muted }}><Loader2 size={24} className="animate-spin" /></div>;
     }
+    if (state === "error") return <AusLoadError />;
     if (state === "notfound" || !l) {
         return (
             <div className="mx-auto max-w-[700px] px-4 py-20 text-center">

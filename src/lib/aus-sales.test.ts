@@ -82,3 +82,15 @@ describe("buildSaleData", () => {
     expect(d.recruiterAgentId).toBeNull();
   });
 });
+
+describe("sotuv sanasi", () => {
+  const base = { saleAmount: 50000, commission: 500, currency: "USD", buyerAgentId: "a" };
+  const now = new Date("2026-12-25T20:30:00Z"); // Toshkentda 26-dekabr 01:30
+  test("kelajakdagi sana rad etiladi, Toshkentdagi bugun qabul qilinadi", () => {
+    expect(validateSaleInput({ ...base, soldAt: "2026-12-27" }, now)).toEqual({ error: "soldAt_future" });
+    expect(validateSaleInput({ ...base, soldAt: "2026-12-26" }, now)).toMatchObject({ soldAt: new Date("2026-12-26") });
+  });
+  test("sana berilmasa Toshkentdagi bugun yoziladi", () => {
+    expect(validateSaleInput(base, now)).toMatchObject({ soldAt: new Date("2026-12-26") });
+  });
+});

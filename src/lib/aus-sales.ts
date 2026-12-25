@@ -5,6 +5,7 @@
 
 import { AUS_RATES } from "./aus-commission";
 import type { AusCur } from "./aus-currency";
+import { tashkentDay } from "./aus-date";
 
 export interface NewSaleInput {
   saleAmount: number;
@@ -19,7 +20,7 @@ export interface NewSaleInput {
 }
 
 /** Xom kirishni tekshirib NewSaleInput yoki {error} qaytaradi. */
-export function validateSaleInput(raw: unknown): NewSaleInput | { error: string } {
+export function validateSaleInput(raw: unknown, now = new Date()): NewSaleInput | { error: string } {
   if (!raw || typeof raw !== "object") return { error: "invalid_body" };
   const b = raw as Record<string, unknown>;
 
@@ -43,10 +44,11 @@ export function validateSaleInput(raw: unknown): NewSaleInput | { error: string 
 
   let soldAt: Date;
   if (b.soldAt == null || b.soldAt === "") {
-    soldAt = new Date();
+    soldAt = new Date(tashkentDay(now));
   } else {
     soldAt = new Date(b.soldAt as string | number | Date);
     if (Number.isNaN(soldAt.getTime())) return { error: "soldAt_invalid" };
+    if (soldAt.toISOString().slice(0, 10) > tashkentDay(now)) return { error: "soldAt_future" };
   }
 
   return { saleAmount, commission, currency, buyerAgentId, listerAgentId, listingId, buyerId, note, soldAt };

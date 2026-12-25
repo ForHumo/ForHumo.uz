@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAusAuth } from "@/lib/aus-session";
-import { dateWhere, loadReport } from "@/lib/aus-report-data";
+import { instantWhere, loadReport } from "@/lib/aus-report-data";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     const auth = await requireAusAuth();
@@ -15,7 +15,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const row = rows.find((r) => r.uid === id);
     if (!card || !row) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-    const where = { ausUserId: id, createdAt: dateWhere(range) };
+    const where = { ausUserId: id, createdAt: instantWhere(range) };
     const [recent, kinds] = await Promise.all([
         prisma.ausActivity.findMany({ where, orderBy: { createdAt: "desc" }, take: 50, select: { type: true, createdAt: true, recipientKind: true } }),
         prisma.ausActivity.groupBy({ by: ["recipientKind"], where: { ...where, type: "SEND" }, _count: { _all: true } }),

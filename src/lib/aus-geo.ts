@@ -16,23 +16,13 @@ const DISTRICT_CENTROIDS: { tokens: string[]; lat: number; lng: number }[] = [
     { tokens: ["sergeli", "сергели"], lat: 41.23, lng: 69.22 },
     { tokens: ["yangihayot", "янгихаёт", "янгихает"], lat: 41.21, lng: 69.214 },
     { tokens: ["uchtepa", "учтепин"], lat: 41.29, lng: 69.17 },
-    { tokens: ["shayxontohur", "shayhantohur", "шайхантахур", "шайхонтохур"], lat: 41.325, lng: 69.23 },
+    { tokens: ["shayxontohur", "shayxontoxur", "shayhantohur", "шайхантахур", "шайхонтохур"], lat: 41.325, lng: 69.23 },
     { tokens: ["mirobod", "мирабад"], lat: 41.29, lng: 69.26 },
     { tokens: ["bektemir", "бектемир"], lat: 41.2086, lng: 69.3347 },
     { tokens: ["yashnobod", "яшнабад", "хамзин"], lat: 41.29, lng: 69.32 },
 ];
 const CITY = { lat: 41.3111, lng: 69.2797 }; // Toshkent markazi (oxirgi fallback)
 const CITY_TOKENS = ["toshkent", "ташкент", "tashkent"];
-
-/** Tuman label'i (UZ) uchun DB'da mos keladigan qidiruv tokenlari (UZ + RU).
- *  Scraper tuman nomini goh UZ, goh RU yozadi — shuning uchun ikkala shaklni ham qaytaramiz. */
-export function districtTokens(label: string | null | undefined): string[] {
-    if (!label) return [];
-    const s = label.toLowerCase();
-    for (const d of DISTRICT_CENTROIDS) if (d.tokens.some((t) => s.includes(t) || t.includes(s))) return d.tokens;
-    if (s.includes("viloyat") || s.includes("област")) return ["viloyat", "ташкентск", "област"];
-    return [label.trim()];
-}
 
 /** Matndan (tuman nomi yoki manzil) markaziy nuqtani topadi. */
 export function districtCentroid(text: string | null | undefined): { lat: number; lng: number; level: "district" | "city" } | null {

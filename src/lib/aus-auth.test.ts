@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { hashPassword, verifyPassword, signAusToken, verifyAusToken, normalizeLoginInput } from "./aus-auth";
+import { describe, it, expect, vi } from "vitest";
+import { hashPassword, verifyPassword, passwordStamp, signAusToken, verifyAusToken, normalizeLoginInput } from "./aus-auth";
 
 describe("aus-auth parol hash (scrypt)", () => {
   it("round-trip qiladi va noto'g'ri parolni rad etadi", () => {
@@ -50,5 +50,20 @@ describe("normalizeLoginInput", () => {
     expect(normalizeLoginInput({ username: "a b", password: "x" })).toBeNull();
     expect(normalizeLoginInput(null)).toBeNull();
     expect(normalizeLoginInput({ username: "ok", password: "x".repeat(201) })).toBeNull();
+  });
+});
+
+describe("sessiya xavfsizligi", () => {
+  it("parol almashsa belgi o'zgaradi — eski sessiya yopiladi", () => {
+    const a = hashPassword("Secret123"), b = hashPassword("Secret456");
+    expect(passwordStamp(a)).toBe(passwordStamp(a));
+    expect(passwordStamp(a)).not.toBe(passwordStamp(b));
+    expect(a).not.toContain(passwordStamp(a));
+  });
+  it("productionda maxfiy kalit bo'lmasa token yasalmaydi", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXTAUTH_SECRET", "");
+    expect(() => signAusToken({ uid: "u", username: "a", role: "admin", humoId: "UZ1234567" })).toThrow();
+    vi.unstubAllEnvs();
   });
 });

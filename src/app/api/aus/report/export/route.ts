@@ -1,5 +1,6 @@
 // AUS Realtor — hisobotni CSV qilib yuklash (Excel ochadi). HAMMAGA ochiq (requireAusAuth).
 import { NextResponse } from "next/server";
+import { tashkentDay } from "@/lib/aus-date";
 import { requireAusAuth } from "@/lib/aus-session";
 import { loadReport } from "@/lib/aus-report-data";
 import { toCsv } from "@/lib/aus-report-export";
@@ -29,7 +30,7 @@ export async function GET(req: Request) {
     return new NextResponse("\ufeff" + csv, {
         headers: {
             "Content-Type": "text/csv; charset=utf-8",
-            "Content-Disposition": `attachment; filename="aus-hisobot-${range.key}-${new Date().toISOString().slice(0, 10)}.csv"`,
+            "Content-Disposition": `attachment; filename="aus-hisobot-${range.key}-${tashkentDay()}.csv"`,
             "Cache-Control": "no-store",
         },
     });
