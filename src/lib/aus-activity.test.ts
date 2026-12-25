@@ -39,7 +39,7 @@ describe("activityByDay", () => {
 });
 
 describe("logActivity", () => {
-  beforeEach(() => create.mockReset());
+  beforeEach(() => { create.mockReset(); }); // qavssiz: vitest qaytgan mockni teardown deb chaqiradi
 
   test("DB xatosi tashqariga chiqmaydi (yuborish javobini buzmaydi)", async () => {
     create.mockRejectedValue(new Error("db down"));
