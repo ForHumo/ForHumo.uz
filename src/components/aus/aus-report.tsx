@@ -1,13 +1,17 @@
 "use client";
 
-// AUS Realtor — "Hisobot": per-xodim leaderboard (hammaga ochiq) + umumiy statistika.
-// Sotuv kiritish tugmasi faqat adminda (leaderboard API isAdmin qaytaradi).
-import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Loader2, Building2, Users, Handshake, TrendingUp, Trophy, Plus } from "lucide-react";
+// AUS Realtor — "Hisobot": davrli bellashuv, shaffoflik diagrammalari, ishchi kartasi, AI tahlil (hammaga ochiq)
+// + umumiy statistika. Sotuv kiritish faqat adminda (leaderboard API isAdmin qaytaradi).
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BarChart3, Loader2, Building2, Users, Handshake, TrendingUp, Trophy, Plus, Download } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
-import { AusSegment, type AusOpt } from "@/components/aus/aus-ui";
-import { formatAusPrice } from "@/lib/aus-currency";
+import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
 import AusSaleForm from "@/components/aus/aus-sale-form";
+import LeaderboardRow from "@/components/aus/report/leaderboard-rows";
+import TransparencyBars from "@/components/aus/report/transparency-bars";
+import WorkerCardModal from "@/components/aus/report/worker-card-modal";
+import AiPanel from "@/components/aus/report/ai-panel";
+import { HBar, Panel, type Leaderboard, type Trend } from "@/components/aus/report/shared";
 
 type Report = {
     listings: { total: number; sale: number; rent: number; newWeek: number };
@@ -15,23 +19,6 @@ type Report = {
     districts: { district: string; count: number }[];
     leads: { byStatus: Record<string, number>; activeDeals: number; closed: number };
 };
-
-type LbRow = {
-    uid: string;
-    username: string;
-    displayName: string;
-    image: string | null;
-    humoId: string;
-    role: string;
-    recruitedByName: string | null;
-    recruitsCount: number;
-    salesCount: number;
-    commissionUsd: number;
-    earnedUsd: number;
-    listingsCount: number;
-    clientsCount: number;
-};
-type Leaderboard = { isAdmin: boolean; period: string; rows: LbRow[] };
 
 const PIPE: { key: string; label: string; color: string }[] = [
     { key: "NEW", label: "Yangi", color: AUS.bronzeDark },
@@ -42,18 +29,22 @@ const PIPE: { key: string; label: string; color: string }[] = [
     { key: "DEAD", label: "Bekor", color: AUS.danger },
 ];
 
-const ROLE_LABEL: Record<string, string> = {
-    manager: "Menejer",
-    dealer: "Diler",
-    client_manager: "Mijoz menejeri",
-    deal_realtor: "Bitim rieltori",
-    admin: "Administrator",
-};
-
 const PERIOD_OPTS: AusOpt[] = [
+    { value: "today", label: "Bugun" },
+    { value: "week", label: "Shu hafta" },
     { value: "month", label: "Shu oy" },
+    { value: "lastmonth", label: "O'tgan oy" },
+    { value: "year", label: "Shu yil" },
     { value: "all", label: "Hammasi" },
+    { value: "custom", label: "Ixtiyoriy" },
 ];
+
+const DATE_STYLE = { background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink, colorScheme: "dark" } as const;
+const POLL_MS = 45_000; // "Bugun" jonli yangilanadi (Vercel Hobby cron faqat kunlik)
+
+function daysAgo(n: number) {
+    return new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+}
 
 function Kpi({ icon, label, value, color }: { icon: React.ReactNode; label: string; value: number; color?: string }) {
     return (
@@ -66,49 +57,19 @@ function Kpi({ icon, label, value, color }: { icon: React.ReactNode; label: stri
     );
 }
 
-function WorkerRow({ r, first }: { r: LbRow; first: boolean }) {
-    const initial = (r.displayName.replace(/^@/, "").charAt(0) || "?").toUpperCase();
-    return (
-        <div className="flex items-start gap-3 px-4 py-3.5" style={{ borderTop: first ? "none" : `1px solid ${AUS.border}` }}>
-            {r.image ? (
-                <img src={r.image} alt="" width={40} height={40} className="h-10 w-10 shrink-0 rounded-full object-cover" style={{ border: `1px solid ${AUS.border}` }} />
-            ) : (
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[15px] font-semibold"
-                    style={{ background: AUS.surface2, color: AUS.bronzeDark, border: `1px solid ${AUS.border}` }}>
-                    {initial}
-                </div>
-            )}
-            <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="text-[14px] font-semibold">{r.displayName}</span>
-                    <span className="text-[12px]" style={{ color: AUS.muted }}>@{r.username}</span>
-                    <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
-                        style={{ background: r.role === "admin" ? AUS.bronzeSoft : AUS.surface2, color: r.role === "admin" ? AUS.bronzeDark : AUS.muted }}>
-                        {ROLE_LABEL[r.role] ?? r.role}
-                    </span>
-                </div>
-                <div className="mt-1 text-[12px]" style={{ color: AUS.muted }}>
-                    Taklif qilgan: {r.recruitedByName ?? "—"} · Ishga olgan: {r.recruitsCount} xodim
-                </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-                    <span style={{ color: AUS.ink2 }}>Sotuvlar: <b style={{ color: AUS.ink }}>{r.salesCount}</b></span>
-                    <span style={{ color: AUS.ink2 }}>Komissiya: <b style={{ color: AUS.ink }}>{formatAusPrice(r.commissionUsd, "USD")}</b></span>
-                    <span style={{ color: AUS.ink2 }}>Maosh: <b style={{ color: AUS.bronzeDark }}>{formatAusPrice(r.earnedUsd, "USD")}</b></span>
-                </div>
-                <div className="mt-1 text-[12px]" style={{ color: AUS.muted }}>
-                    E&apos;lonlari: {r.listingsCount} · Mijozlari: {r.clientsCount} · Qo&apos;ng&apos;iroqlar: —
-                </div>
-            </div>
-        </div>
-    );
-}
-
 export default function AusReport() {
     const [data, setData] = useState<Report | null>(null);
     const [loading, setLoading] = useState(true);
 
-    const [period, setPeriod] = useState("month");
+    const [preset, setPreset] = useState("month");
+    const [from, setFrom] = useState(() => daysAgo(6));
+    const [to, setTo] = useState(() => daysAgo(0));
+    const period = preset === "custom" ? `${from}..${to}` : preset;
+    const periodLabel = preset === "custom" ? `${from} — ${to}` : PERIOD_OPTS.find((o) => o.value === preset)?.label ?? "";
     const [lb, setLb] = useState<Leaderboard | null>(null);
+    const [trend, setTrend] = useState<Trend>([]);
+    const [openUid, setOpenUid] = useState<string | null>(null);
+    const reqId = useRef(0);
     const [lbLoading, setLbLoading] = useState(true);
     const [showSale, setShowSale] = useState(false);
 
@@ -128,20 +89,35 @@ export default function AusReport() {
         return () => { alive = false; };
     }, []);
 
-    const loadLb = useCallback(async () => {
-        setLbLoading(true);
+    // silent = fon yangilanishi: spinner chiqmaydi, xato bo'lsa ekrandagi ma'lumot qoladi.
+    const loadLb = useCallback(async (silent = false) => {
+        const id = ++reqId.current; // davr tez almashsa, eski javob yangisini bosib ketmasin
+        const q = `?period=${encodeURIComponent(period)}`;
+        if (!silent) setLbLoading(true);
         try {
-            const r = await fetch(`/api/aus/leaderboard?period=${period}`);
+            const [r, a] = await Promise.all([fetch(`/api/aus/leaderboard${q}`), fetch(`/api/aus/activity${q}`)]);
+            if (!r.ok) throw new Error(String(r.status));
             const d = (await r.json()) as Leaderboard;
+            const t = a.ok ? ((await a.json()) as { trend: Trend }).trend : [];
+            if (id !== reqId.current) return;
             setLb(d);
+            setTrend(t);
         } catch {
-            setLb(null);
+            if (id === reqId.current && !silent) { setLb(null); setTrend([]); }
         } finally {
-            setLbLoading(false);
+            if (id === reqId.current) setLbLoading(false);
         }
     }, [period]);
 
     useEffect(() => { loadLb(); }, [loadLb]);
+
+    useEffect(() => {
+        if (preset !== "today") return;
+        const t = setInterval(() => { if (!document.hidden) loadLb(true); }, POLL_MS);
+        return () => clearInterval(t);
+    }, [preset, loadLb]);
+
+    const closeCard = useCallback(() => setOpenUid(null), []);
 
     if (loading) {
         return <div className="flex items-center justify-center py-28" style={{ color: AUS.muted }}><Loader2 size={24} className="animate-spin" /></div>;
@@ -174,11 +150,31 @@ export default function AusReport() {
 
             {/* Leaderboard — hammaga ochiq */}
             <div className="mt-5">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2 text-[15px] font-semibold">
-                        <Trophy size={17} style={{ color: AUS.bronze }} /> Xodimlar leaderboard
+                        <Trophy size={17} style={{ color: AUS.bronze }} /> Bellashuv
+                        {preset === "today" && (
+                            <span className="inline-flex items-center gap-1.5 text-[12px] font-normal" style={{ color: AUS.muted }}>
+                                <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: AUS.ok }} /> Jonli
+                            </span>
+                        )}
                     </div>
-                    <AusSegment value={period} onChange={setPeriod} options={PERIOD_OPTS} />
+                    <div className="flex flex-wrap items-center gap-2">
+                        {preset === "custom" && (
+                            <>
+                                <input type="date" aria-label="Boshlanish sanasi" value={from} max={to} onChange={(e) => { if (e.target.value) setFrom(e.target.value); }}
+                                    className="rounded-lg px-2.5 py-2 text-[13px] outline-none" style={DATE_STYLE} />
+                                <input type="date" aria-label="Tugash sanasi" value={to} min={from} onChange={(e) => { if (e.target.value) setTo(e.target.value); }}
+                                    className="rounded-lg px-2.5 py-2 text-[13px] outline-none" style={DATE_STYLE} />
+                            </>
+                        )}
+                        <AusSelect value={preset} onChange={setPreset} options={PERIOD_OPTS} minWidth={130} />
+                        <a href={`/api/aus/report/export?period=${encodeURIComponent(period)}`} download
+                            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium"
+                            style={{ background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink2 }}>
+                            <Download size={14} /> Excel
+                        </a>
+                    </div>
                 </div>
                 <div className="mt-3 overflow-hidden rounded-xl" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
                     {lbLoading ? (
@@ -186,12 +182,14 @@ export default function AusReport() {
                     ) : !lb || lb.rows.length === 0 ? (
                         <div className="flex flex-col items-center gap-1 py-12 text-center" style={{ color: AUS.muted }}>
                             <Users size={24} />
-                            <p className="text-[13px]">Hali xodim yoki sotuv yo&apos;q.</p>
+                            <p className="text-[13px]">{lb ? "Hali xodim yo'q." : "Bellashuvni yuklab bo'lmadi."}</p>
                         </div>
                     ) : (
-                        lb.rows.map((r, i) => <WorkerRow key={r.uid} r={r} first={i === 0} />)
+                        lb.rows.map((r, i) => <LeaderboardRow key={r.uid} r={r} first={i === 0} onOpen={() => setOpenUid(r.uid)} />)
                     )}
                 </div>
+                {!lbLoading && lb && <TransparencyBars rows={lb.rows} trend={trend} />}
+                <AiPanel key={period} period={period} />
             </div>
 
             <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -205,47 +203,20 @@ export default function AusReport() {
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {/* Top tumanlar */}
-                <div className="rounded-xl p-4" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
-                    <div className="text-[14px] font-semibold">Eng ko&apos;p e&apos;lonli tumanlar</div>
+                <Panel title={<>Eng ko&apos;p e&apos;lonli tumanlar</>}>
                     <div className="mt-3 flex flex-col gap-2.5">
                         {data.districts.length === 0 && <div className="text-[13px]" style={{ color: AUS.muted }}>Ma&apos;lumot yo&apos;q.</div>}
-                        {data.districts.map((d) => (
-                            <div key={d.district}>
-                                <div className="flex items-center justify-between text-[12px]">
-                                    <span style={{ color: AUS.ink2 }}>{d.district}</span>
-                                    <span className="tabular-nums" style={{ color: AUS.muted }}>{d.count.toLocaleString("ru-RU")}</span>
-                                </div>
-                                <div className="mt-1 h-2 w-full overflow-hidden rounded-full" style={{ background: AUS.surface2 }}>
-                                    <div className="h-full rounded-full" style={{ width: `${(d.count / maxDistrict) * 100}%`, background: AUS.bronze }} />
-                                </div>
-                            </div>
-                        ))}
+                        {data.districts.map((d) => <HBar key={d.district} label={d.district} value={d.count} max={maxDistrict} color={AUS.bronze} />)}
                     </div>
-                </div>
-
-                {/* Bitim quvuri */}
-                <div className="rounded-xl p-4" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
-                    <div className="text-[14px] font-semibold">Bitim quvuri</div>
+                </Panel>
+                <Panel title="Bitim quvuri">
                     <div className="mt-3 flex flex-col gap-2.5">
-                        {PIPE.map((p) => {
-                            const v = data.leads.byStatus[p.key] ?? 0;
-                            return (
-                                <div key={p.key}>
-                                    <div className="flex items-center justify-between text-[12px]">
-                                        <span style={{ color: AUS.ink2 }}>{p.label}</span>
-                                        <span className="tabular-nums" style={{ color: AUS.muted }}>{v}</span>
-                                    </div>
-                                    <div className="mt-1 h-2 w-full overflow-hidden rounded-full" style={{ background: AUS.surface2 }}>
-                                        <div className="h-full rounded-full" style={{ width: `${(v / pipeMax) * 100}%`, background: p.color }} />
-                                    </div>
-                                </div>
-                            );
-                        })}
+                        {PIPE.map((p) => <HBar key={p.key} label={p.label} value={data.leads.byStatus[p.key] ?? 0} max={pipeMax} color={p.color} />)}
                     </div>
-                </div>
+                </Panel>
             </div>
 
+            {openUid && <WorkerCardModal uid={openUid} period={period} periodLabel={periodLabel} onClose={closeCard} />}
             {showSale && (
                 <AusSaleForm
                     workers={workers}
