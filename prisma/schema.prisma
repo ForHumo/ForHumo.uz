@@ -5140,6 +5140,65 @@ model AusSale {
   @@index([buyerAgentId])
 }
 
+// AUS faoliyat jurnali — platforma ichidagi amal avtomatik yoziladi (hozir SEND; CALL = 3-loyiha, hali hech narsa yozmaydi).
+// Lib: src/lib/aus-activity.ts. FK yo'q (AusSale naqshi). Ism/telefon SAQLANMAYDI, faqat id.
+model AusActivity {
+  id            String          @id @default(cuid())
+  ausUserId     String                          // AusUser.id (auth.uid)
+  type          AusActivityType
+  listingId     String?                         // RealtorListing.id
+  buyerId       String?                         // RealtorBuyer.id (mijozga yuborilgan bo'lsa)
+  recipientKind String?                         // SELF | AGENT | BUYER
+  recipientRef  String?                         // telegramId yoki agent/buyer id
+  meta          Json?                           // SEND: {photos,location,full,phone}
+  createdAt     DateTime        @default(now())
+
+  @@index([ausUserId, createdAt])
+  @@index([type, createdAt])
+}
+
+enum AusActivityType {
+  SEND
+  CALL
+}
+
+// AUS maosh/bonus sozlamasi — yagona qator (id="default"), admin UI'da tahrirlanadi.
+model AusPayConfig {
+  id            String   @id @default("default")
+  baseSalary    Decimal  @default(0) @db.Decimal(18, 2)
+  buyerRate     Decimal  @default(0.15) @db.Decimal(6, 4)
+  listerRate    Decimal  @default(0.10) @db.Decimal(6, 4)
+  recruiterRate Decimal  @default(0.01) @db.Decimal(6, 4)
+  tiers         Json?                           // kelajak: pog'onali stavka; hozir hisobga olinmaydi
+  annualCap     Decimal? @db.Decimal(18, 2)     // null = limit yo'q
+  bonus1        Decimal  @default(1000000) @db.Decimal(18, 2)
+  bonus2        Decimal  @default(500000) @db.Decimal(18, 2)
+  bonus3        Decimal  @default(250000) @db.Decimal(18, 2)
+  currency      String   @default("UZS")
+  periodType    String   @default("MONTHLY")
+  updatedAt     DateTime @updatedAt
+}
+
+// AUS oylik to'lov yozuvi. "To'landi" = faqat belgi (real pul o'tkazmasi yo'q). PAID snapshot o'zgarmas.
+model AusPayout {
+  id          String    @id @default(cuid())
+  ausUserId   String
+  periodKey   String                            // "2026-12"
+  periodStart DateTime
+  periodEnd   DateTime
+  base        Decimal   @db.Decimal(18, 2)
+  commission  Decimal   @db.Decimal(18, 2)
+  bonus       Decimal   @db.Decimal(18, 2)
+  total       Decimal   @db.Decimal(18, 2)
+  currency    String    @default("UZS")
+  status      String    @default("PENDING")     // PENDING | PAID
+  paidAt      DateTime?
+  paidBy      String?                           // belgilagan admin username
+  createdAt   DateTime  @default(now())
+
+  @@unique([ausUserId, periodKey])
+}
+
 // ── Bozor Narxida Telegram kanal agenti (admin bot → AI matn → navbat → kanal) ──
 // Lib: src/lib/bn-channel-agent.ts. Webhook: /api/telegram/bn-admin/webhook. Cron: /api/cron/bn-channel-post/[slot].
 model BnChannelPost {
