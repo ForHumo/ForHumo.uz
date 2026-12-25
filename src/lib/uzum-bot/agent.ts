@@ -5,7 +5,7 @@
 // Webhook: /api/telegram/uzum-bot/webhook. Setup: node scripts/uzum-bot-setup.mjs.
 // Bot javoblari EMOJISIZ (CLAUDE.md qoidasi). AI: har tovarga 1 ta chaqiruv (aiExtractItem).
 import { put } from "@vercel/blob";
-import type { Prisma, UzumBatch, UzumItem, UzumTemplate } from "@prisma/client";
+import type { Prisma, UzumBatch, UzumItem } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { aiExtractItem } from "./ai-extract";
 import { applyAnswer, classifyMessage, hasDataRows, mergeExtracted, mergeFreeEdit, nextQuestion, parseEditCommand, type TgMsg } from "./conversation";
@@ -18,14 +18,17 @@ import { MAX_VOICE_BYTES, transcribeVoice } from "./voice";
 import { IMAGE_PREFIX, buildRow, groupByCategory, skuCode, validateItem, type UzumFields } from "./fields";
 import { checkImage } from "./image-check";
 import { parseTemplateLists, type TemplateLists } from "./template-lists";
+import { canUse } from "./members";
+import { activeTemplate, storeTemplate, templateInfo } from "./template-store";
 import { readSheet } from "./xlsx-read";
 import JSZip from "jszip";
-import { downloadFile, envAllowedIds, esc, isStaticAllowed, say, sendDocument, tg } from "./tg";
+import { downloadFile, envAllowedIds, esc, say, sendDocument, tg } from "./tg";
 import { OWNER_ID, commandsFor, isOwner, parseAccessCommand } from "./access";
 import { batchKb, cancelConfirmKb, cardKb, code, isPrivateChat, memberListText, menuKb, newItemKb, parseAction, removeConfirmKb, reviewKb } from "./ui";
 import { fillTemplate } from "./xlsm-fill";
-import { addBatchToShop, customerMessage, shopCallback, shopCommand } from "@/lib/zayler/bot";
-import { addToShopKb } from "@/lib/zayler/ui";
+import { addBatchToShop, addedText, customerMessage, importCallback, offerImport, shopCallback, shopCommand } from "@/lib/zayler/bot";
+import { adminKb } from "@/lib/zayler/ui";
+import { itemsFromSheet } from "@/lib/zayler/uzum-file";
 
 export { applyAnswer, classifyMessage, nextQuestion } from "./conversation";
 export type { TgMsg } from "./conversation";
@@ -53,46 +56,31 @@ const HELP = [
     "📋 /nusxa ARTIKUL — oldingi tovardan nom, tavsif, MXIK, kategoriya, o'lchamni ko'chiradi.",
     "🛠 /xato — Uzum faylni rad etsa: xato skrinshoti, matni yoki faylini yuboring, bot tuzatadi.",
     "",
+    "🟣 /joyladim — Uzum'ga joylangan tovarlarni do'konga oladi. To'ldirilgan Uzum faylini yuborsangiz ham bo'ladi.",
     "📄 /shablon — shablon holati. ✖️ /bekor — partiyani bekor qilish.",
 ].join("\n");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ── Shablon ──
-const listsCache = new Map<string, TemplateLists>();
-
-async function activeTemplate(): Promise<{ tpl: UzumTemplate; lists: TemplateLists } | null> {
-    const tpl = await prisma.uzumTemplate.findFirst({ orderBy: { uploadedAt: "desc" } });
-    if (!tpl) return null;
-    let lists = listsCache.get(tpl.id);
-    if (!lists) {
-        const r = await fetch(tpl.listsUrl);
-        if (!r.ok) return null;
-        lists = (await r.json()) as TemplateLists;
-        listsCache.set(tpl.id, lists);
-    }
-    return { tpl, lists };
-}
-
 async function saveTemplate(chatId: number, fileId: string) {
     const buf = await downloadFile(fileId);
     if (!buf) return void say(chatId, "⚠️ Faylni yuklab bo'lmadi (20 MB dan katta bo'lmasin).");
-    let lists: TemplateLists;
+    let lists: TemplateLists, sheet: string[][];
     try {
         lists = await parseTemplateLists(new Uint8Array(buf));
+        sheet = await readSheet(await JSZip.loadAsync(buf), "Лист1");
     } catch {
         return void say(chatId, "⚠️ Bu Uzum \"Fayldan yuklash\" shabloniga o'xshamaydi. Kabinetdan yuklab olingan .xlsm faylni yuboring.");
     }
+    // To'ldirilgan fayl shablon emas: tovarlarini do'konga qo'shishni taklif qilamiz.
+    if (hasDataRows(sheet)) return offerImport(chatId, itemsFromSheet(sheet), "Fayldagi");
     if (!lists.categories.length || !lists.brands.length) return void say(chatId, "⚠️ Shablon ichida kategoriya yoki brend ro'yxati topilmadi.");
-    if (hasDataRows(await readSheet(await JSZip.loadAsync(buf), "Лист1"))) {
-        return void say(chatId, "⚠️ Bu faylda tovar qatorlari bor (bot chiqargan fayl bo'lsa kerak). Shablon sifatida Uzum kabinetidan yangi, bo'sh shablonni yuboring.");
-    }
-    const stamp = Date.now();
-    const file = await put(`uzum/template/${stamp}.xlsm`, buf, { access: "public", addRandomSuffix: true });
-    const json = await put(`uzum/template/${stamp}-lists.json`, JSON.stringify(lists), { access: "public", addRandomSuffix: true, contentType: "application/json" });
-    const tpl = await prisma.uzumTemplate.create({ data: { blobUrl: file.url, listsUrl: json.url } });
-    listsCache.set(tpl.id, lists);
-    await say(chatId, `✅ Shablon saqlandi: ${lists.categories.length} kategoriya, ${lists.brands.length} brend.`);
+    const before = await templateInfo().catch(() => null);
+    await storeTemplate(buf, lists);
+    const old = new Set(before?.columns.map((c) => c.title));
+    const added = before ? (lists.columns ?? []).filter((c) => !old.has(c.title)).map((c) => c.label) : [];
+    await say(chatId, `✅ Shablon saqlandi: ${lists.categories.length} kategoriya, ${lists.brands.length} brend.\n📱 Do'kon boshqaruvidagi tovar formasi ham yangilandi${added.length ? `. Yangi maydonlar: ${esc(added.join(", "))}` : ""}.`);
 }
 
 // ── Partiya / tovar ──
@@ -391,7 +379,10 @@ async function buildAndSendClaimed(chatId: number, batchId: string): Promise<boo
     }
     await prisma.uzumBatch.update({ where: { id: batchId }, data: { status: "DONE" } });
     await say(chatId, "🎉 Tayyor! Faylni Uzum kabinetida \"Fayldan yuklash\" orqali yuklang.", removeKb);
-    await say(chatId, "🛒 Shu tovarlarni botdagi do'konga ham qo'yaymi?", addToShopKb(batchId));
+    // Do'kon xatosi tayyor faylni bekor qilmasin.
+    const added = await addBatchToShop(batchId).catch((e) => { console.error("[zayler] do'konga qo'shish", e); return null; });
+    if (!added) await say(chatId, "⚠️ Tovarlar do'konga tushmadi. Mini App > Profil > Boshqaruv orqali shu faylni yuklang.");
+    else if (added.length) await say(chatId, addedText(added), adminKb());
     await say(chatId, "Keyingi partiya uchun:", menuKb(false));
     const author = await memberName(String(chatId));
     for (const id of await team()) {
@@ -587,10 +578,6 @@ async function handleXato(chatId: number, batchId: string, m: TgMsg, spoken?: st
 }
 
 // ── Ruxsat ──
-async function canUse(userId: number): Promise<boolean> {
-    if (isStaticAllowed(userId)) return true;
-    return !!(await prisma.uzumBotUser.findUnique({ where: { tgId: String(userId) } }));
-}
 
 async function setMenu(userId: number | string) {
     await tg("setMyCommands", { commands: commandsFor(isOwner(userId)), scope: { type: "chat", chat_id: Number(userId) } });
@@ -631,13 +618,12 @@ async function handleCallback(cq: TgCallback) {
     if (!chat || !isPrivateChat(chat)) return void answer();
     if (await shopCallback(cq)) return; // chek qarorlari — ruxsatni o'zi tekshiradi
     if (!(await canUse(cq.from.id))) return void answer("🔒 Ruxsat yo'q.");
-    if (cq.data?.startsWith("zp:add:")) {
+    if (cq.data?.startsWith("zp:add:")) { // eski xabarlardagi tugma
         await answer();
         const added = await addBatchToShop(cq.data.slice(7));
-        return void say(chat.id, added.length
-            ? `🛒 Do'konga qo'yildi: ${added.length} ta.\n${added.map((a) => `${code(a.article)} ${esc(a.name)}`).join("\n").slice(0, 3000)}\n\nQaysi mashinaga mosligini kiriting: /moslik ARTIKUL Mashina, Mashina`
-            : "⚠️ Do'konga qo'yadigan tovar topilmadi.");
+        return void say(chat.id, added.length ? addedText(added) : "⚠️ Do'konga qo'yadigan tovar topilmadi.", added.length ? adminKb() : {});
     }
+    if (await importCallback(cq)) return;
     const chatId = chat.id;
     const act = parseAction(cq.data ?? "");
     if (act) {

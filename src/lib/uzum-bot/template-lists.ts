@@ -1,9 +1,10 @@
 // Uzum shablonidagi ma'lumotnomalar: kategoriyalar (Лист2), brend/mamlakat (Лист3).
 import JSZip from "jszip";
+import { templateColumns, type TemplateColumn } from "@/lib/zayler/uzum-file";
 import { readSheet } from "./xlsx-read";
 
 export type UzumCategory = { id: string; title: string; fullPath: string; hasFilters: boolean };
-export type TemplateLists = { categories: UzumCategory[]; brands: string[]; countries: string[] };
+export type TemplateLists = { categories: UzumCategory[]; brands: string[]; countries: string[]; columns?: TemplateColumn[] };
 
 export async function parseTemplateLists(bytes: Uint8Array): Promise<TemplateLists> {
     const zip = await JSZip.loadAsync(bytes);
@@ -27,5 +28,5 @@ export async function parseTemplateLists(bytes: Uint8Array): Promise<TemplateLis
     }
     const refs = await readSheet(zip, "Лист3");
     const col = (i: number) => refs.slice(1).map((row) => (row?.[i] ?? "").trim()).filter(Boolean);
-    return { categories: [...byId.values()], brands: col(2), countries: col(3) };
+    return { categories: [...byId.values()], brands: col(2), countries: col(3), columns: templateColumns(await readSheet(zip, "Лист1")) };
 }

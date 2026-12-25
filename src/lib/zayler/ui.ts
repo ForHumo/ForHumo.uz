@@ -35,4 +35,7 @@ export const nextStepKb = (id: string, at: OrderStatus): Kb => kb(
         : at === "SHIPPED" ? [[{ text: "📦 Topshirildi", callback_data: `zo:done:${id}`, style: "success" }]] : [],
 );
 
-export const addToShopKb = (batchId: string): Kb => kb([[{ text: "🛒 Do'konga qo'yish", callback_data: `zp:add:${batchId}`, style: "success" }]]);
+export const adminKb = (): Kb => kb([[app("⚙️ Do'kon boshqaruvi", "?s=admin", "primary")]]);
+
+/** Fayldan yoki Uzum'dan o'qilgan ro'yxatni tasdiqlash. */
+export const importKb = (id: string): Kb => kb([[{ text: "🛒 Do'konga qo'yish", callback_data: `zi:ok:${id}`, style: "success" }, { text: "✖️ Kerak emas", callback_data: `zi:no:${id}` }]]);

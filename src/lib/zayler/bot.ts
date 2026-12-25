@@ -2,12 +2,17 @@
 // Uzum listing oqimidan (uzum-bot/agent.ts) chaqiriladi.
 import { prisma } from "@/lib/prisma";
 import type { TgMsg } from "@/lib/uzum-bot/conversation";
-import type { UzumFields } from "@/lib/uzum-bot/fields";
+import { IMAGE_PREFIX, type UzumFields } from "@/lib/uzum-bot/fields";
 import { esc, say, tg } from "@/lib/uzum-bot/tg";
 import { guessCategory, som, uzumLink } from "./catalog";
+import { saveImported, type Saved } from "./admin";
+import { guessCars } from "./cars";
 import { REJECT_REASONS, parseCard } from "./order";
+import { cleanArticle, type ImportItem } from "./product";
 import { canConfirm, decide, getSetting, setSetting, submitReceipt, type Receipt } from "./shop";
-import { appUrl, customerKb, decideKb, productKb, reasonKb } from "./ui";
+import { adminKb, appUrl, customerKb, decideKb, importKb, productKb, reasonKb } from "./ui";
+import { pullUzum } from "./uzum-api";
+import { countryUz } from "./uzum-file";
 
 const uzumShop = async () => (await getSetting<{ url: string }>("uzumShop"))?.url ?? null;
 const code = (s: string) => `<code>${esc(s)}</code>`;
@@ -83,6 +88,7 @@ const SHOP_HELP = [
     "/moslik ARTIKUL Chevrolet Cobalt, Chevrolet Gentra — qaysi mashinaga",
     "/havola ARTIKUL https://uzum.uz/... — Uzum sahifasi",
     "/yashir ARTIKUL, /korsat ARTIKUL",
+    "/joyladim — Uzum'dagi tovarlarni olish",
     "Faqat ega: /karta RAQAM ISM, /uzumdokon HAVOLA",
 ].join("\n");
 
@@ -91,7 +97,7 @@ export async function shopCommand(chatId: number, text: string, owner: boolean):
     const [head, article = "", ...tail] = text.trim().split(/\s+/);
     const cmd = head.split("@")[0].toLowerCase();
     const arg = tail.join(" ");
-    const reply = async (t: string) => { await say(chatId, t); return true; };
+    const reply = async (t: string, extra = {}) => { await say(chatId, t, extra); return true; };
     if (cmd === "/karta" || cmd === "/uzumdokon") {
         if (!owner) return reply("🔒 Bu buyruq faqat bot egasi uchun.");
         const rest = text.trim().slice(head.length).trim();
@@ -106,10 +112,16 @@ export async function shopCommand(chatId: number, text: string, owner: boolean):
         await setSetting("card", card);
         return reply(`✅ To'lovlar shu kartaga tushadi. Raqamni tekshiring:\n${code(card.number)}\n${esc(card.name)}`);
     }
+    if (cmd === "/joyladim") {
+        const r = await pullUzum();
+        if (!r.ok) return reply(PULL_ERROR[r.error]);
+        await offerImport(chatId, r.items, "Uzum'dagi");
+        return true;
+    }
     if (cmd === "/dokon") {
         const [all, card] = await Promise.all([prisma.zaylerProduct.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "desc" }], take: 40 }), getSetting("card")]);
         const lines = all.map((p) => `${p.active && p.price > 0 ? "🟢" : "⚪️"} ${code(p.article)} ${esc(p.name.slice(0, 45))} — ${p.price ? `${som(p.price)} so'm` : "narx yo'q"}${p.stock === null ? "" : `, ${p.stock} dona`}`);
-        return reply([`🛒 <b>Do'konda ${all.length} ta tovar</b>`, ...lines, card ? "" : "\n⚠️ To'lov kartasi kiritilmagan: mijoz buyurtma bera olmaydi.", "", SHOP_HELP, "", `🔗 ${appUrl()}`].join("\n").slice(0, 4000));
+        return reply([`🛒 <b>Do'konda ${all.length} ta tovar</b>`, ...lines, card ? "" : "\n⚠️ To'lov kartasi kiritilmagan: mijoz buyurtma bera olmaydi.", "", SHOP_HELP, "", `🔗 ${appUrl()}`].join("\n").slice(0, 4000), adminKb());
     }
     if (!["/narx", "/qoldiq", "/moslik", "/havola", "/yashir", "/korsat"].includes(cmd)) return false;
     const p = article ? await prisma.zaylerProduct.findUnique({ where: { article } }) : null;
@@ -131,21 +143,63 @@ export async function shopCommand(chatId: number, text: string, owner: boolean):
     return url ? save({ uzumUrl: url }, "Uzum havolasi saqlandi.") : reply("⚠️ Faqat https://uzum.uz/... havola bo'ladi.");
 }
 
-/** Tasdiqlangan Uzum partiyasidagi tovarlarni do'konga qo'yadi (borini yangilaydi, qoldiq/moslik/havolaga tegmaydi). */
-export async function addBatchToShop(batchId: string): Promise<{ article: string; name: string }[]> {
+/** Tasdiqlangan Uzum partiyasidagi tovarlarni do'konga qo'yadi. */
+export async function addBatchToShop(batchId: string): Promise<Saved[]> {
     const batch = await prisma.uzumBatch.findUnique({ where: { id: batchId }, include: { items: { where: { status: "APPROVED" }, orderBy: { order: "asc" } } } });
     if (batch?.status !== "DONE") return [];
-    const out: { article: string; name: string }[] = [];
-    for (const it of batch.items) {
-        const f = it.fields as unknown as UzumFields;
-        if (!f.article || !f.nameUz || !f.price) continue;
-        const article = f.article.replace(/\s+/g, "");
-        const data = { name: f.nameUz.slice(0, 160), brand: f.brand, price: f.price, images: f.imageUrls ?? [], cutout: false };
-        await prisma.zaylerProduct.upsert({
-            where: { article }, update: { price: f.price, name: data.name, active: true },
-            create: { article, ...data, category: guessCategory(f.nameUz), specs: f.country ? [["Ishlab chiqarilgan", f.country]] : [] },
-        });
-        out.push({ article, name: data.name });
-    }
-    return out;
+    const ids = batch.items.flatMap((i) => i.imageIds);
+    const imgs = new Map((await prisma.uzumImage.findMany({ where: { id: { in: ids } } })).map((i) => [i.id, `${IMAGE_PREFIX}${i.id}.${i.ext}`]));
+    return saveImported(batch.items.flatMap((it): ImportItem[] => {
+        const f = it.fields as unknown as UzumFields, article = cleanArticle(f.article);
+        if (!article || !f.nameUz || !f.price) return [];
+        const specs: [string, string][] = [["Model", f.model?.trim() ?? ""], ["Ishlab chiqarilgan", f.country ? countryUz(f.country) : ""], ["Og'irligi, g", String(f.weightG || "")]];
+        return [{
+            article, name: f.nameUz.slice(0, 160), brand: f.brand, price: f.price, category: guessCategory(f.nameUz), cars: guessCars(`${f.nameUz} ${f.nameRu ?? ""}`),
+            images: it.imageIds.map((i) => imgs.get(i)).filter((x): x is string => !!x), specs: specs.filter(([, v]) => v),
+        }];
+    }));
 }
+
+const itemLine = (a: { article: string; name: string; price: number }) => `• ${code(a.article)} ${esc(a.name.slice(0, 60))} — ${a.price ? `${som(a.price)} so'm` : "narxsiz"}`;
+
+export function addedText(list: Saved[]): string {
+    const noCar = list.filter((a) => !a.cars.length), noPrice = list.filter((a) => !a.price);
+    return [
+        `🛒 <b>Do'konga tushdi: ${list.length} ta tovar</b>`, ...list.slice(0, 25).map(itemLine), list.length > 25 ? `… yana ${list.length - 25} ta` : "",
+        noCar.length ? `\n🚗 ${noCar.length} tasida mashina ko'rsatilmagan: /moslik ARTIKUL Chevrolet Cobalt yoki boshqaruvda belgilang.` : "",
+        noPrice.length ? `💰 ${noPrice.length} tasi narxsiz, mijozga ko'rinmaydi: /narx ARTIKUL 285000` : "",
+    ].filter(Boolean).join("\n");
+}
+
+/** O'qilgan ro'yxatni ko'rsatib, tasdiq so'raydi. Bir odamda bitta kutilayotgan ro'yxat. */
+export async function offerImport(chatId: number, items: ImportItem[], from: string): Promise<void> {
+    if (!items.length) return void say(chatId, "⚠️ Artikuli va nomi bor tovar topilmadi.");
+    const id = Date.now().toString(36);
+    await setSetting(`import:${chatId}`, { id, items });
+    await say(chatId, [`🟣 <b>${from} tovarlar: ${items.length} ta</b>`, ...items.slice(0, 25).map(itemLine), items.length > 25 ? `… yana ${items.length - 25} ta` : "", "", "Narxlarni tekshiring. Do'konda bori yangilanadi, qoldiq va moslik o'zgarmaydi."].join("\n"), importKb(id));
+}
+
+/** zi:ok|no — offerImport tugmalari (chaqiruvchi jamoa ruxsatini tekshirgan). */
+export async function importCallback(cq: Cb): Promise<boolean> {
+    const m = cq.data?.match(/^zi:(ok|no):(\w+)$/), chat = cq.message?.chat.id;
+    if (!m || !chat) return false;
+    const key = `import:${chat}`, wait = await getSetting<{ id: string; items: ImportItem[] }>(key);
+    // Bir marta: ikkinchi bosish yoki eski xabar yozuvni topmaydi.
+    const mine = wait?.id === m[2] && (await prisma.zaylerSetting.deleteMany({ where: { key } })).count > 0;
+    await tg("answerCallbackQuery", { callback_query_id: cq.id, text: mine ? undefined : "Bu ro'yxat eskirgan." });
+    if (!mine) return true;
+    await tg("editMessageReplyMarkup", { chat_id: chat, message_id: cq.message!.message_id });
+    if (m[1] === "no") { await say(chat, "👍 Do'konga qo'shilmadi."); return true; }
+    await say(chat, addedText(await saveImported(wait!.items)), adminKb());
+    return true;
+}
+
+const PULL_ERROR = {
+    no_key: [
+        "🔑 <b>Uzum hali ulanmagan</b>", "Uzum do'kon sahifasini botga ko'rsatmaydi, tovarlar faqat rasmiy kalit orqali o'qiladi:",
+        "1. Uzum sotuvchi kabineti > Sozlamalar > API kalitlari (Ключи API) > yangi kalit.", "2. Kalitni Vercel'da <code>UZUM_SELLER_KEY</code> nomi bilan saqlang (botga yubormang).", "",
+        "Hozircha: Uzum'ga yuklagan .xlsm faylingizni shu yerga yuboring, tovarlar do'konga tushadi.",
+    ].join("\n"),
+    bad_key: "🔑 Uzum kalitni qabul qilmadi. Kabinetdan yangi kalit oling va Vercel'da UZUM_SELLER_KEY'ni yangilang.",
+    uzum_down: "⚠️ Uzum javob bermadi. Birozdan keyin qayta urinib ko'ring yoki .xlsm faylni yuboring.",
+};

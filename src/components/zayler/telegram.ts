@@ -3,6 +3,8 @@ type BackButton = { show(): void; hide(): void; onClick(f: () => void): void; of
 export type WebApp = {
     initData: string; ready(): void; expand(): void; openLink(url: string): void; isVersionAtLeast(v: string): boolean;
     setHeaderColor(c: string): void; setBackgroundColor(c: string): void; disableVerticalSwipes?(): void;
+    initDataUnsafe?: { user?: { first_name?: string; last_name?: string; username?: string; photo_url?: string } };
+    CloudStorage?: { setItem(k: string, v: string, cb?: (e: unknown) => void): void; getItem(k: string, cb: (e: unknown, v?: string) => void): void };
     BackButton: BackButton; HapticFeedback?: { impactOccurred(s: "light" | "medium"): void; notificationOccurred(t: "success" | "error"): void };
 };
 
@@ -22,6 +24,12 @@ const ERRORS: Record<string, string> = {
     bad_phone: "Telefon raqamni to'liq yozing.", bad_location: "Xaritadan O'zbekistondagi joyni belgilang.",
     too_many: "Tugallanmagan so'rovlaringiz ko'p. Avval ularni yakunlang yoki biroz kuting.", too_big: "Fayl katta. 4 MB dan kichik rasm yuklang.",
     bad_image: "Rasmni ochib bo'lmadi. Chek skrinshotini yuklang.", bad_status: "Bu buyurtma holati o'zgargan. Buyurtmalar sahifasini oching.",
+    forbidden: "Bu bo'lim faqat do'kon jamoasi uchun.", bad_article: "Artikulni yozing: harf, raqam, nuqta va chiziqcha.", bad_name: "Tovar nomini yozing.",
+    bad_price: "Narxni butun so'mda yozing.", bad_stock: "Qoldiqni butun sonda yozing yoki bo'sh qoldiring.", bad_link: "Havola noto'g'ri. https:// bilan boshlansin.",
+    article_exists: "Bu artikul do'konda bor. Ro'yxatdan topib tahrirlang.", not_found: "Bu yozuv topilmadi. Sahifani qayta oching.", empty_banner: "Bannerga rasm yoki sarlavha qo'ying.",
+    file_big: "Fayl katta. 4 MB dan kichik faylni yuklang yoki uni botga yuboring.", bad_file: "Bu Uzum fayliga o'xshamaydi. To'ldirilgan .xlsm faylni tanlang.",
+    empty_file: "Faylda tovar yo'q. Bo'sh shablonni yangilash uchun uni botga yuboring.", no_key: "Uzum kaliti hali ulanmagan. Hozircha to'ldirilgan faylni yuklang.",
+    bad_key: "Uzum kalitni qabul qilmadi. Kabinetdan yangi kalit oling.", uzum_down: "Uzum javob bermadi. Birozdan keyin urinib ko'ring.",
     notify_failed: "Yuborib bo'lmadi. Birozdan keyin qayta urinib ko'ring.",
 };
 
@@ -54,3 +62,6 @@ export async function shrink(f: File): Promise<File> {
         return f;
     }
 }
+
+/** Tovar/banner rasmi: shaffof fon saqlansin deb kichik fayl o'zgarishsiz ketadi. */
+export const fitUpload = async (f: File): Promise<File> => (f.size <= 4 * 1024 * 1024 && /^image\/(png|webp|jpeg)$/.test(f.type) ? f : shrink(f));

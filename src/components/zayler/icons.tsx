@@ -24,5 +24,10 @@ export const Sprite = () => (
     <symbol id="i-copy" viewBox="0 0 24 24"><path d="M8.500 8.500H20V21H8.500zM15.500 5.500V3H4v12.500h2"/></symbol><symbol id="i-ok" viewBox="0 0 24 24"><path d="m4 12.500 5.500 5.500L20.500 6" strokeWidth="2.200"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M5 2.500h14V21l-2.300-1.600L14.300 21 12 19.400 9.700 21l-2.400-1.600L5 21zM12 15.500V7M8.500 10.200 12 6.700l3.500 3.500"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol><symbol id="i-out" viewBox="0 0 24 24"><path d="M9 5H4v15h15v-5M13 4h7v7M20 4l-9.500 9.500"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.500 12 3.500l9 8M5.500 9.500V20.500h13V9.500M10 20.500v-6h4v6"/></symbol><symbol id="i-grid" viewBox="0 0 24 24"><path d="M3.500 3.500h7v7h-7zM13.500 3.500h7v7h-7zM3.500 13.500h7v7h-7zM13.500 13.500h7v7h-7z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.500"/><path d="M3.500 21c.6-4.500 4-6.500 8.500-6.500s7.900 2 8.500 6.500"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.500h16M9 6.500V3.500h6v3M6 6.500 7 20.500h10l1-14M10 10.500v6M14 10.500v6"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 2.500h9l5 5v14H5zM14 2.500v5h5M8.500 12.500l7 5.500M15.500 12.500l-7 5.500"/></symbol><symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11A8 8 0 0 0 5.500 7L4 8.500M4 3.500v5h5M4 13a8 8 0 0 0 14.500 4l1.500-1.500M20 20.500v-5h-5"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-4.500L16.500 4 20 7.500 8.500 19zM14 6.500l3.500 3.500"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><path d="M3 4.500h18v15H3zM3 16l5-5 4.500 4.500 3-3L21 17"/><circle cx="15.500" cy="8.800" r="1.500"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.200"/><circle cx="9" cy="17" r="2.200"/></symbol><symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16M3.500 16.500 7 20l3.500-3.500M13.500 6h7M13.500 12h5M13.500 18h3"/></symbol>
   </defs></svg>
 );

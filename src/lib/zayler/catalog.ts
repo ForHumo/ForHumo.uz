@@ -15,7 +15,6 @@ export const CATEGORIES = [
     { id: "boshqa", title: "Boshqa", icon: "box", re: /.^/ },
 ] as const;
 
-export const CARS = ["Chevrolet Cobalt", "Chevrolet Gentra", "Chevrolet Onix", "Chevrolet Tracker"];
 export const MAX_QTY = 9;
 
 export const guessCategory = (name: string): string => CATEGORIES.find((c) => c.re.test(name))?.id ?? "boshqa";
