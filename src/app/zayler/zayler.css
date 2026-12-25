@@ -24,8 +24,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .stage{position:absolute;left:0;top:0;width:320px;height:320px;z-index:1;pointer-events:none;transform-origin:0 0;will-change:transform,opacity;transition:transform var(--t) var(--out),opacity .35s}
 .stage.still{transition:none}
 .stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 22px 18px rgba(16,17,20,.28));transition:transform .7s var(--out),opacity .4s}
-.stage img.from-r{transform:translateX(38%) rotate(9deg) scale(.86);opacity:0}
-.stage img.from-l{transform:translateX(-38%) rotate(-9deg) scale(.86);opacity:0}
+.stage>.from-r{transform:translateX(38%) rotate(9deg) scale(.86);opacity:0}
+.stage>.from-l{transform:translateX(-38%) rotate(-9deg) scale(.86);opacity:0}
 
 .scr{position:absolute;inset:0;z-index:2;overflow:hidden auto;padding:84px 20px 120px;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;scrollbar-width:none;overscroll-behavior:contain}
 .scr::-webkit-scrollbar{display:none}
@@ -166,8 +166,11 @@ svg.i.side{transform:rotate(-90deg)}
 
 /* ── Bosh sahifa, katalog, profil, boshqaruv ── */
 #home .hero{display:block;width:calc(100% + 12px);margin:0 -6px;aspect-ratio:1.86}
-.stage.auto img{filter:drop-shadow(0 12px 9px rgba(16,17,20,.3));inset:3%;width:94%;height:94%}
+.stage.auto img{filter:drop-shadow(0 9px 6px rgba(16,17,20,.26));inset:auto auto 31% calc(50% - var(--w,94%)/2);width:var(--w,94%);height:auto}
 .stage.cover img{filter:none;scale:1.07}
+/* cloth.ts: canvas rasmdan PAD ulushida katta (342px en, 1500x550 rasm) */
+.stage canvas{position:absolute;left:calc(50% - 198.500px);top:calc(50% - 105.500px);width:397px;height:211px;transition:transform .7s var(--out),opacity .4s}
+#home .drape{touch-action:pan-y;cursor:grab}#home .drape:active{cursor:grabbing}
 .own{margin-top:10px}.own h1{font-size:25px}.own .btn{min-height:46px;padding:0 17px;border-radius:15px;font-size:15px}.own.add .btn{min-height:54px;font-size:16px}
 .cats.mine{margin-top:12px;padding-bottom:4px}.mine button{flex:none;width:76px;height:52px;border-radius:15px;display:grid;place-items:center;padding:6px}.mine img{width:100%;height:100%;object-fit:contain}
 .mine button[aria-pressed=true]{box-shadow:inset 0 0 0 1.6px var(--ink)}
@@ -234,3 +237,13 @@ svg.i.x{transform:rotate(45deg)}
 .bn{padding:14px 0 18px;border-bottom:1px solid var(--line)}.shot{position:relative;display:grid;place-items:center;align-content:center;gap:6px;aspect-ratio:2.14;border-radius:20px;overflow:hidden;color:var(--soft);cursor:pointer}.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .bn .acts{margin-top:6px}.bn .acts .btn{min-height:44px;gap:7px;font-size:14px;padding-inline:14px}
 #admin{padding-bottom:40px}
+
+/* ── Yoqtirganlar, logotiplar ── */
+.grid li{position:relative}
+.fav{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:14px;color:var(--ink);transition:transform .45s var(--out),color .25s}
+.fav svg{fill:transparent;transition:fill .25s,transform .45s var(--out)}.fav.on{color:var(--red)}.fav.on svg{fill:currentColor;transform:scale(1.08)}.fav:active{transform:scale(.86)}
+.grid .fav{position:absolute;right:2px;top:2px}
+.grid .fav::before{content:"";position:absolute;inset:5px;border-radius:12px;background:rgba(255,255,255,.86);box-shadow:0 2px 8px rgba(16,17,20,.12)}.grid .fav svg{position:relative}
+.ttl{align-items:flex-start}.ttl .fav{margin:-4px -8px 0 0}
+.pill .brand{height:20px;width:auto;max-width:46px;object-fit:contain}
+.toast{background:rgba(255,255,255,.93)}

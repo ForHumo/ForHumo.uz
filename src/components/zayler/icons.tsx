@@ -3,11 +3,17 @@ export const Icon = ({ n, size, className = "" }: { n: string; size?: number; cl
     <svg className={`i ${className}`} style={size ? { width: size, height: size } : undefined} aria-hidden="true"><use href={`#i-${n}`} /></svg>
 );
 
+/** Brend logotipi (public/zayler/brands). Nomi yonida yoziladi, shuning uchun alt bo'sh. */
+export const BrandLogo = ({ b }: { b: string }) => <img className="brand" src={`/zayler/brands/${b === "Mercedes" ? "mercedes-benz" : b.toLowerCase().replace(/\s+/g, "-")}.webp`} alt="" loading="lazy" />;
+/** Uzum Market'ning o'z belgisi (uzum.uz saytidan). */
+export const UzumLogo = ({ size = 28 }: { size?: number }) => <img src="/zayler/uzum.svg" alt="" width={size} height={size} style={{ flex: "none" }} />;
+
 export const Sprite = () => (
     <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true"><defs>
     <symbol id="i-aim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.500"/><path d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 4 7 12l7.5 8"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m4 8 8 8 8-8" strokeWidth="2.2"/></symbol>
     <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.2 15.2 5.8 5.8"/></symbol>
-    <symbol id="i-car" viewBox="0 0 24 24"><path d="M2.5 16.5V12l3-1.2L8.6 6.5h7.2l3.7 4.3 2 1.2v4.5h-2.2M14.8 16.5H9.2M4.7 16.5H2.5M5.5 10.8h14"/><circle cx="7" cy="16.7" r="2.2"/><circle cx="17" cy="16.7" r="2.2"/></symbol>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="M3.9 16.300H2.300c-.7-.2-1-.7-1-1.400 0-1.600.7-2.500 2.200-2.900C6.200 9.100 8.900 7.300 12.300 7.300c2.700 0 4.900 1.300 6.900 3.400 2 .3 3.500 1.200 3.500 3.100v1.300c0 .8-.5 1.200-1.300 1.200h-.8M15.900 16.300H8.600M6.300 11.700h9.900l1.500-1.300M11.700 7.400v4.300"/><circle cx="6.250" cy="16.200" r="2.350"/><circle cx="18.250" cy="16.200" r="2.350"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.500 4.200 12.700a5 5 0 0 1 0-7.100 5 5 0 0 1 7.100 0l.7.700.7-.700a5 5 0 0 1 7.100 0 5 5 0 0 1 0 7.100z"/></symbol>
     <symbol id="i-pad" viewBox="0 0 24 24"><path d="M2 9.5h2.2C6.500 6.300 9 5.500 12 5.500s5.500.8 7.800 4H22v4h-2.200L18 18.500c-3.500-2-8.500-2-12 0L4.200 13.500H2zM12 5.500v11.500"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M6 6.500h12V19l-2 2H8l-2-2zM8.500 6.500V3h7v3.500M9.500 10v7.500M12 10v7.500M14.500 10v7.500"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M10 2h4v5h-4zM8 7h8v4l-1.500 1.500v5h-5v-5L8 11zM9.500 15h5M12 17.500V20M12 22h3v-3"/></symbol>

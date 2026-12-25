@@ -9,15 +9,16 @@ import { normalizePhone } from "@/lib/zayler/order";
 import { bannerTarget, type Banner } from "@/lib/zayler/product";
 import type { Card, OrderView } from "@/lib/zayler/shop";
 import { AdminPanel } from "./admin";
-import { CarPicker, EMPTY_GARAGE, addCar, cloudGarage, dropCar, readGarage, saveCloud, type Garage } from "./garage";
-import { Icon, Sprite } from "./icons";
+import { CarPicker, EMPTY_GARAGE, addCar, cloudFav, cloudGarage, dropCar, readGarage, saveCloud, saveFav, toggleFav, type Garage } from "./garage";
+import { makeCloth, type Cloth } from "./cloth";
+import { Icon, Sprite, UzumLogo } from "./icons";
 import { Go, Pic, calm } from "./kit";
 import { MapPicker, type Place } from "./map-picker";
-import { ApiError, BOT_URL, api, buzz, inTelegram, shrink, webApp } from "./telegram";
+import { ApiError, BOT_URL, api, buzz, inTelegram, openUrl, shrink, webApp } from "./telegram";
 
 type Screen = "home" | "catalog" | "cart" | "me" | "item" | "pay" | "order" | "admin";
 type Cart = Record<string, number>;
-type Saved = { cart?: Cart; car?: string | null; cars?: string[]; phone?: string; place?: Place | null; extra?: string; delivery?: "KURYER" | "POCHTA" };
+type Saved = { cart?: Cart; car?: string | null; cars?: string[]; phone?: string; place?: Place | null; extra?: string; delivery?: "KURYER" | "POCHTA"; fav?: string[] };
 
 const TABS: { id: Screen; title: string; icon: string }[] = [
     { id: "home", title: "Asosiy", icon: "home" }, { id: "catalog", title: "Katalog", icon: "grid" }, { id: "cart", title: "Savat", icon: "bag" }, { id: "me", title: "Profil", icon: "user" },
@@ -67,6 +68,8 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     const [fit, setFit] = useState(true); // garajdagi mashinaga mos tovarlar
     const [stockOnly, setStockOnly] = useState(false);
     const [cheap, setCheap] = useState(false);
+    const [fav, setFav] = useState<string[]>([]);
+    const [favOnly, setFavOnly] = useState(false);
     const [admin, setAdmin] = useState(false);
     const [from, setFrom] = useState<Screen>("home"); // tovardan "orqaga" qaysi bo'limga
     const [delivery, setDelivery] = useState<"KURYER" | "POCHTA">("KURYER");
@@ -86,7 +89,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     const [boot, setBoot] = useState(true);
     const [far, setFar] = useState(false);
 
-    const app = useRef<HTMLElement>(null), stage = useRef<HTMLDivElement>(null), z = useRef<SVGSVGElement>(null);
+    const app = useRef<HTMLElement>(null), stage = useRef<HTMLDivElement>(null), z = useRef<SVGSVGElement>(null), cloth = useRef<Cloth | null>(null);
     const loaded = useRef(false), key = useRef(""), toastT = useRef<ReturnType<typeof setTimeout>>(undefined), opener = useRef<HTMLElement | null>(null);
 
     const inCart = products.filter((p) => cart[p.article]);
@@ -97,7 +100,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     const { car, cars: myCars } = garage, carInfo = car ? carOf(car) : undefined;
     const lead = screen === "item" ? sel : screen === "cart" ? (sel && cart[sel.article] ? sel : inCart[0]) : undefined;
     const shown = screen === "home" ? { src: carInfo ? carImg(carInfo) : COVER, kind: carInfo ? "auto" : "cover" } : lead?.images.length ? { src: lead.images[screen === "item" ? pic : 0], kind: lead.cutout ? "" : "card" } : undefined;
-    const src = shown?.src, kind = shown?.kind ?? "";
+    const src = shown?.src, kind = shown?.kind ?? "", ratio = carInfo?.ratio ?? 2.5;
 
     const say = useCallback((t: string) => {
         setToast(t);
@@ -132,6 +135,8 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
             const g = readGarage({ cars: s.cars ?? (s.car ? [s.car] : []), car: s.car });
             if (g?.cars.length) setGarage(g);
             else void cloudGarage().then((c) => c?.cars.length && setGarage((now) => (now.cars.length ? now : c)));
+            if (s.fav?.length) setFav(s.fav);
+            else void cloudFav().then((c) => c.length && setFav((now) => (now.length ? now : c)));
             if (s.phone) setPhone(s.phone);
             if (s.place) setPlace(s.place);
             if (s.extra) setExtra(s.extra);
@@ -143,10 +148,16 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     }, [by]);
     useEffect(() => {
         if (!loaded.current || boot) return;
-        try { localStorage.setItem(STORE, JSON.stringify({ cart, car, cars: myCars, phone, place, extra, delivery } satisfies Saved)); } catch { /* taqiqlangan */ }
-    }, [cart, car, myCars, phone, place, extra, delivery, boot]);
+        try { localStorage.setItem(STORE, JSON.stringify({ cart, car, cars: myCars, phone, place, extra, delivery, fav } satisfies Saved)); } catch { /* taqiqlangan */ }
+    }, [cart, car, myCars, phone, place, extra, delivery, fav, boot]);
     const changeGarage = (g: Garage) => { setGarage(g); saveCloud(g); };
+    const like = (p: ShopProduct) => { const next = toggleFav(fav, p.article); setFav(next); saveFav(next); buzz(); if (!next.length) setFavOnly(false); say(next.length > fav.length ? "Yoqtirganlarga qo'shildi" : "Yoqtirganlardan olindi"); };
     useEffect(() => { if (inTelegram()) api<{ admin: boolean }>("me").then((r) => setAdmin(r.admin)).catch(() => {}); }, []);
+    // Jamoa ilovani ochganda Uzum'dagi yangi tovarlar o'zi do'konga tushadi.
+    useEffect(() => {
+        if (!admin) return;
+        api<{ added: number; error: string | null }>("admin/import?auto=1", { method: "POST" }).then((r) => { if (r.added) { say(`Uzum'dan ${r.added} ta yangi tovar tushdi`); router.refresh(); } }).catch(() => {});
+    }, [admin, router, say]);
     useEffect(() => {
         const b = webApp()?.initData ? webApp()!.BackButton : null;
         if (!b || !webApp()!.isVersionAtLeast("6.1")) return;
@@ -186,7 +197,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
         let x = 0, y = 0;
         for (let e: HTMLElement | null = el; e && e !== s; e = e.offsetParent as HTMLElement | null) { x += e.offsetLeft; y += e.offsetTop; }
         const d = el.dataset.anc === "wide" ? el.offsetWidth : Math.min(el.offsetWidth, el.offsetHeight * (screen === "cart" ? 1 : 1.02));
-        st.style.opacity = boot ? "0" : String(screen === "cart" ? 1 : Math.max(0, 1 - Math.max(0, top - 90) / 200));
+        st.style.opacity = boot ? "0" : String(screen === "cart" || screen === "home" ? 1 : Math.max(0, 1 - Math.max(0, top - 90) / 200));
         st.style.transform = `translate3d(${x + (el.offsetWidth - d) / 2}px,${y + (el.offsetHeight - d) / 2 - top}px,0) scale(${d / 320})${boot ? " translateY(46px) scale(.9)" : ""}`;
     }, [screen, boot]);
     const mark = boot ? "logo" : screen === "order" ? (!order ? "bare" : ["PAID", "SHIPPED", "DONE"].includes(order.status) ? "logo" : "wait") : screen === "cart" && !count ? "bare" : screen === "catalog" || screen === "me" || screen === "admin" ? "quiet" : screen;
@@ -218,12 +229,23 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
         im.alt = ""; im.src = src;
         if (olds.length) im.className = fwd ? "from-r" : "from-l";
         st.append(im);
+        cloth.current = null;
+        if (kind === "cover") {
+            // Yopqich jonli mato bo'ladi: rasm o'rniga xuddi shu joyga canvas qo'yiladi.
+            void im.decode().then(() => {
+                const c = im.isConnected && im.className === "" && !calm() ? makeCloth(im, 342) : null;
+                if (!c) return;
+                c.el.addEventListener("webglcontextlost", () => { cloth.current = null; if (c.el.isConnected) c.el.replaceWith(im); });
+                im.replaceWith(c.el);
+                cloth.current = c;
+            }).catch(() => {});
+        } else if (kind === "auto") im.style.setProperty("--w", `${Math.round(100 * Math.min(0.97, 0.97 * Math.sqrt(ratio / 2.75)))}%`);
         for (const k of ["card", "auto", "cover"]) st.classList.toggle(k, k === kind);
         void im.offsetWidth;
         im.className = "";
         olds.forEach((o) => { o.className = fwd ? "from-l" : "from-r"; setTimeout(() => o.remove(), 700); });
         lastPic.current = { src, pic };
-    }, [src, pic, kind]);
+    }, [src, pic, kind, ratio]);
 
     // ── Amallar ──
     const setItem = (a: string, n: number) => setCart((c) => { const r = { ...c }; if (n < 1) delete r[a]; else r[a] = Math.min(n, by.get(a)!.max); return r; });
@@ -301,7 +323,20 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
             setQ(""); say("So'rov yuborildi. Telegram'da javob beramiz");
         } catch (e) { oops(e); }
     };
-    const uzum = (url: string) => { const w = webApp(); if (w?.initData) w.openLink(url); else window.open(url, "_blank", "noopener"); };
+    const uzum = (url: string) => { buzz(); openUrl(url); };
+    // ── Yopqich matosi: kursor yoki barmoq ostida qimirlaydi, tortilsa xabar chiqadi ──
+    const grab = useRef<{ x: number; told: boolean } | null>(null);
+    const spot = (e: React.PointerEvent) => { const r = (cloth.current?.el ?? e.currentTarget).getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] as const; };
+    const noCar = () => { buzz("error"); say("Mashina tanlamagansiz"); };
+    const drape = {
+        onPointerDown: (e: React.PointerEvent) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); grab.current = { x: e.clientX, told: false }; cloth.current?.down(...spot(e)); },
+        onPointerMove: (e: React.PointerEvent) => {
+            const g = grab.current, pulled = cloth.current?.move(...spot(e), !!g);
+            if (g && !g.told && (pulled || (!cloth.current && Math.abs(e.clientX - g.x) > 24))) { g.told = true; noCar(); }
+        },
+        onPointerUp: () => { grab.current = null; cloth.current?.up(); },
+        onPointerCancel: () => { grab.current = null; cloth.current?.up(); },
+    };
 
     const tapBanner = (b: Banner) => {
         const t = bannerTarget(b.link);
@@ -316,7 +351,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     const text = q.trim().toLowerCase();
     const has = (p: ShopProduct) => !text || `${p.article} ${p.name} ${p.brand} ${p.cars.join(" ")}`.toLowerCase().includes(text);
     const pickList = (inCatalog: boolean) => {
-        const r = products.filter((p) => (!cat || p.category === cat) && (!stockOnly || !p.soldOut) && (!car || !fit || p.cars.includes(car)) && (!inCatalog || has(p)));
+        const r = products.filter((p) => (!cat || p.category === cat) && (!stockOnly || !p.soldOut) && (!favOnly || fav.includes(p.article)) && (!car || !fit || p.cars.includes(car)) && (!inCatalog || has(p)));
         return cheap ? [...r].sort((a, b) => a.price - b.price) : r;
     };
     const live = CATEGORIES.map((c) => ({ ...c, n: products.filter((p) => p.category === c.id).length }));
@@ -329,13 +364,16 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     );
     const thumb = (p: ShopProduct) => <Pic p={p} />;
     const inCatalogFit = car && fit;
-    const grid = (list: ShopProduct[]) => list.length ? <ul className="grid">{list.map((p) => (
+    const heart = (p: ShopProduct) => <button className={`fav${fav.includes(p.article) ? " on" : ""}`} aria-pressed={fav.includes(p.article)} aria-label={`${p.name}: yoqtirganlar`} onClick={() => like(p)}><Icon n="heart" size={21} /></button>;
+    const tile = (p: ShopProduct) => (
         <li key={p.article}><button className="tile" onClick={() => open(p)}><span className="ph"><Pic p={p} />{p.soldOut && <i className="tag">Tugagan</i>}{car && p.cars.includes(car) && <i className="tag fitted"><Icon n="ok" size={13} />Mos</i>}</span>
-            <b>{som(p.price)} <small>so&apos;m</small></b><span className="nm">{p.name}</span></button></li>
-    ))}</ul> : <div className="none">
+            <b>{som(p.price)} <small>so&apos;m</small></b><span className="nm">{p.name}</span></button>{heart(p)}</li>
+    );
+    const liked = fav.flatMap((a) => by.get(a) ?? []);
+    const grid = (list: ShopProduct[]) => list.length ? <ul className="grid">{list.map(tile)}</ul> : <div className="none">
         <p><b>{inCatalogFit ? `${car} uchun tovar topilmadi` : text ? "Do'konda topilmadi" : "Hozircha tovar yo'q"}</b></p>
         <p className="s">{text ? "So'rov yuborsangiz, bor-yo'qligini aytamiz." : inCatalogFit ? "Hamma tovarni ko'rish yoki kerakli qismni so'rash mumkin." : "Kerakli qismning artikulini yozing, bor-yo'qligini aytamiz."}</p>
-        <div className="acts">{text.length > 1 ? <Go onGo={ask}>So&apos;rov yuborish</Go> : <button className="btn g" onClick={() => search()}>Qismni so&apos;rash</button>}{(inCatalogFit || cat || stockOnly) && <button className="btn g" onClick={() => { setFit(false); setCat(null); setStockOnly(false); }}>Hammasi</button>}</div>
+        <div className="acts">{text.length > 1 ? <Go onGo={ask}>So&apos;rov yuborish</Go> : <button className="btn g" onClick={() => search()}>Qismni so&apos;rash</button>}{(inCatalogFit || cat || stockOnly || favOnly) && <button className="btn g" onClick={() => { setFit(false); setCat(null); setStockOnly(false); setFavOnly(false); }}>Hammasi</button>}</div>
     </div>;
     const fitPill = <button className="pill g" aria-pressed={!!inCatalogFit} onClick={() => (car ? setFit(!fit) : show("car"))}><Icon n="car" />{carInfo ? carInfo.model : "Mashinam"}ga mos</button>;
 
@@ -355,7 +393,8 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
             </header>
 
             <section {...scr("home")}><div className="in">
-                <button className="hero" data-anc="wide" onClick={() => show("car")} aria-label={car ? `${car}: mashinani almashtirish` : "Mashina qo'shish"} />
+                {car ? <button className="hero" data-anc="wide" onClick={() => show("car")} aria-label={`${car}: mashinani almashtirish`} />
+                    : <div className="hero drape" data-anc="wide" role="img" aria-label="Yopqich ostidagi mashina" {...drape} />}
                 {car ? <div className="row own"><div><h1>{car}</h1><p className="s">{products.filter((p) => p.cars.includes(car)).length} ta mos tovar</p></div><button className="btn g" onClick={() => show("car")}>Almashtirish</button></div>
                     : <div className="own add"><Go wide onGo={() => show("car")}><Icon n="plus" />Mashina qo&apos;shish</Go></div>}
                 {myCars.length > 1 && <div className="cats mine" role="group" aria-label="Garajdagi mashinalar">{myCars.map((c) => <button key={c} className="g" aria-pressed={c === car} aria-label={c} onClick={() => { buzz(); changeGarage({ cars: myCars, car: c }); setFit(true); }}><img src={carImg(carOf(c)!, true)} alt="" /></button>)}</div>}
@@ -367,6 +406,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                 ))}</div>
                 <div className="cats" role="group" aria-label="Filtrlar">
                     {fitPill}
+                    {fav.length > 0 && <button className="pill g" aria-pressed={favOnly} onClick={() => setFavOnly(!favOnly)}><Icon n="heart" />Yoqtirganlar</button>}
                     <button className="pill g" aria-pressed={stockOnly} onClick={() => setStockOnly(!stockOnly)}><Icon n="box" />Omborda bor</button>
                     <button className="pill g" aria-pressed={cheap} onClick={() => setCheap(!cheap)}><Icon n="sort" />Arzon avval</button>
                     {live.filter((c) => c.n).map((c) => <button key={c.id} className="pill g" aria-pressed={cat === c.id} onClick={() => setCat(cat === c.id ? null : c.id)}><Icon n={c.icon} />{c.title}</button>)}
@@ -394,13 +434,15 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                         <button className="rnd" onClick={() => changeGarage(dropCar(garage, c))} aria-label={`${c}: garajdan olib tashlash`}><Icon n="trash" /></button></li>
                 ))}</ul>
                 <button className="btn g wide" style={{ marginTop: myCars.length ? 12 : 0 }} onClick={() => show("car")}><Icon n="plus" />Mashina qo&apos;shish</button>
+                <h2>Yoqtirganlar</h2>
+                {liked.length ? <ul className="grid">{liked.map(tile)}</ul> : <p className="s">Tovardagi yurakchani bossangiz, shu yerda saqlanadi.</p>}
                 <h2>Buyurtmalar</h2>
                 {orders?.length ? <ul className="list">{orders.slice(0, 5).map((o) => (
                     <li key={o.id}><button onClick={() => { setOrderId(o.id); go("order"); }}><Icon n="box" size={30} /><span><b>№{o.number}</b><span className="s">{TITLE[o.status][0]}</span></span><em>{som(o.total)}</em></button></li>
                 ))}</ul> : <p className="s">{tgUser ? (orders ? "Hali buyurtma bermagansiz." : "Yuklanmoqda") : "Buyurtmalar Telegram botda ko'rinadi."}</p>}
                 <h2>Do&apos;kon</h2>
                 <ul className="list">
-                    {uzumShop && <li><button onClick={() => uzum(uzumShop)}><Icon n="shop" size={28} /><span><b>Uzum Market&apos;dagi do&apos;konimiz</b></span><Icon n="out" size={20} /></button></li>}
+                    {uzumShop && <li><button onClick={() => uzum(uzumShop)}><UzumLogo size={30} /><span><b>Uzum Market&apos;dagi do&apos;konimiz</b></span><Icon n="out" size={20} /></button></li>}
                     <li><button onClick={() => show("credits")}><Icon n="image" size={28} /><span><b>Mashina rasmlari mualliflari</b></span><Icon n="down" size={16} className="side" /></button></li>
                 </ul>
             </div></section>
@@ -412,7 +454,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                 {sel.images.length > 1 && <div className="th" role="group" aria-label="Rasmlar">{sel.images.slice(0, 6).map((s, i) => (
                     <button key={s} aria-label={`${i + 1}-rasm`} aria-pressed={pic === i} onClick={() => setPic(i)}><img src={s} alt="" className={sel.cutout ? "" : "cv"} /></button>
                 ))}</div>}
-                <h1>{sel.name}</h1>
+                <div className="row ttl"><h1>{sel.name}</h1>{heart(sel)}</div>
                 <div className="row" style={{ marginTop: 14 }}><p className="price">{som(sel.price)} <small>so&apos;m</small></p>{sel.soldOut && <p className="s">Hozir tugagan</p>}</div>
                 {sel.cars.length > 0 && <p className="fit">{car && sel.cars.includes(car) ? <><Icon n="ok" />{car}&apos;ga mos keladi</> : <><Icon n="car" />{sel.cars.join(", ")} uchun</>}</p>}
                 {car && !sel.cars.includes(car) && <p className="s" style={{ marginTop: 8 }}>{car}&apos;ga mosligi ko&apos;rsatilmagan. Buyurtmadan oldin so&apos;rab oling.</p>}
@@ -421,7 +463,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                     {sel.brand && <div><dt>Brend</dt><dd>{sel.brand}</dd></div>}
                     {sel.specs.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
                 </dl>
-                {sel.uzumUrl && <button className="btn g wide" style={{ marginTop: 16 }} onClick={() => uzum(sel.uzumUrl!)}>Uzum Market&apos;da olish <Icon n="out" /></button>}
+                {sel.uzumUrl && <button className="btn g wide" style={{ marginTop: 16 }} onClick={() => uzum(sel.uzumUrl!)}><UzumLogo size={24} />Uzum Market&apos;da olish <Icon n="out" /></button>}
             </>}</div></section>
 
             <section {...scr("cart")}><div className="in">{count ? <>

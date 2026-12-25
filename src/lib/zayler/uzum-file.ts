@@ -81,7 +81,8 @@ export function itemsFromUzum(list: UzumProduct[]): ImportItem[] {
     const out = new Map<string, ImportItem>();
     for (const p of list) for (const s of p.skuList ?? []) {
         if (s.archived || s.blocked) continue;
-        const article = articleOf(s.sellerItemCode || s.article || s.skuFullTitle || ""), name = clean(p.title || s.productTitle).slice(0, 160);
+        // Artikul kirillcha yoki bo'sh bo'lsa ham tovar yo'qolmaydi: Uzum SKU raqami olinadi.
+        const article = [s.sellerItemCode, s.article, s.skuFullTitle].map((c) => articleOf(c ?? "")).find(Boolean) ?? (s.skuId ? `UZ${s.skuId}` : ""), name = clean(p.title || s.productTitle).slice(0, 160);
         if (!article || !name || out.has(article)) continue;
         out.set(article, {
             article, name, brand: "", price: Math.max(0, Math.round(s.price ?? 0)), category: guessCategory(name), cars: guessCars(name), specs: [],

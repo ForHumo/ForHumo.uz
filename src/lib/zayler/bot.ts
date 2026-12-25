@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import type { TgMsg } from "@/lib/uzum-bot/conversation";
 import { IMAGE_PREFIX, type UzumFields } from "@/lib/uzum-bot/fields";
+import { OWNER_ID } from "@/lib/uzum-bot/access";
 import { esc, say, tg } from "@/lib/uzum-bot/tg";
 import { guessCategory, som, uzumLink } from "./catalog";
 import { saveImported, type Saved } from "./admin";
@@ -11,7 +12,8 @@ import { REJECT_REASONS, parseCard } from "./order";
 import { cleanArticle, type ImportItem } from "./product";
 import { canConfirm, decide, getSetting, setSetting, submitReceipt, type Receipt } from "./shop";
 import { adminKb, appUrl, customerKb, decideKb, importKb, productKb, reasonKb } from "./ui";
-import { pullUzum } from "./uzum-api";
+import { hasUzumKey, pullUzum } from "./uzum-api";
+import { syncUzum, type SyncResult } from "./uzum-sync";
 import { countryUz } from "./uzum-file";
 
 const uzumShop = async () => (await getSetting<{ url: string }>("uzumShop"))?.url ?? null;
@@ -194,7 +196,16 @@ export async function importCallback(cq: Cb): Promise<boolean> {
     return true;
 }
 
+/** Uzum'dagi yangi tovarlarni do'konga qo'shadi va egaga narxlari bilan yozadi. */
+export async function syncAndTell(force = false): Promise<SyncResult | null> {
+    if (!hasUzumKey()) return null;
+    const r = await syncUzum(force);
+    if (r?.added.length) await say(OWNER_ID, `🟣 <b>Uzum'dan yangi tovarlar keldi</b>\nNarxlarini tekshiring, xatosini /narx bilan tuzating.\n\n${addedText(r.added)}`, adminKb()).catch((e) => console.error("[zayler] sync xabari", e));
+    return r;
+}
+
 const PULL_ERROR = {
+    no_shop: "⚠️ Uzum kalit bilan birorta do'kon ko'rsatmadi. Kalit yaratganda do'konni belgilang va kalitni yangilang.",
     no_key: [
         "🔑 <b>Uzum hali ulanmagan</b>", "Uzum do'kon sahifasini botga ko'rsatmaydi, tovarlar faqat rasmiy kalit orqali o'qiladi:",
         "1. Uzum sotuvchi kabineti > Sozlamalar > API kalitlari (Ключи API) > yangi kalit.", "2. Kalitni Vercel'da <code>UZUM_SELLER_KEY</code> nomi bilan saqlang (botga yubormang).", "",

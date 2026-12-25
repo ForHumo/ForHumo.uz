@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { readSheet } from "@/lib/uzum-bot/xlsx-read";
 import { findCars, guessCars } from "./cars";
 import { bannerTarget, parseBanners, parseProduct } from "./product";
+import { uzumUrl } from "@/components/zayler/telegram";
+import { newItems } from "./uzum-sync";
 import { articleOf, countryUz, itemsFromSheet, itemsFromUzum, templateColumns } from "./uzum-file";
 
 const sheet = async () => readSheet(await JSZip.loadAsync(readFileSync("src/lib/uzum-bot/__fixtures__/template.xlsm")), "Лист1");
@@ -68,5 +70,19 @@ describe("boshqaruv tekshiruvi", () => {
         expect(parseBanners([{ title: "x", link: "javascript:alert(1)" }]).ok).toBe(false);
         expect(bannerTarget("https://uzum.uz/ru/shop/zayler")).toEqual({ url: "https://uzum.uz/ru/shop/zayler" });
         expect(bannerTarget("95231012")).toEqual({ article: "95231012" });
+    });
+});
+
+describe("Uzum sinxroni", () => {
+    it("faqat yangi tovar tushadi: borini va o'chirilganini qaytarmaydi", () => {
+        const r = itemsFromUzum([{ title: "Filtr", skuList: [{ sellerItemCode: "A1", price: 1000 }, { sellerItemCode: "A2", price: 1000 }, { sellerItemCode: "A3", price: 1000 }] }]);
+        expect(newItems(r, ["A1"], ["A2"]).map((i) => i.article)).toEqual(["A3"]);
+    });
+    it("artikuli o'qilmaydigan SKU yo'qolmaydi", () => {
+        expect(itemsFromUzum([{ title: "Kolodka", skuList: [{ skuId: 77, sellerItemCode: "КОЛОДКА", price: 5000 }] }])[0]).toMatchObject({ article: "UZ77", price: 5000 });
+    });
+    it("havola tilsiz ochiladi", () => {
+        expect(uzumUrl("https://uzum.uz/uz/shop/zayler")).toBe("https://uzum.uz/shop/zayler");
+        expect(uzumUrl("https://uzum.uz/shop/zayler")).toBe("https://uzum.uz/shop/zayler");
     });
 });

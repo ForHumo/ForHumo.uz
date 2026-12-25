@@ -1,7 +1,7 @@
 // Telegram Mini App SDK — kerakli qismi va API chaqiruvi (client).
 type BackButton = { show(): void; hide(): void; onClick(f: () => void): void; offClick(f: () => void): void };
 export type WebApp = {
-    initData: string; ready(): void; expand(): void; openLink(url: string): void; isVersionAtLeast(v: string): boolean;
+    initData: string; platform?: string; ready(): void; expand(): void; openLink(url: string): void; isVersionAtLeast(v: string): boolean;
     setHeaderColor(c: string): void; setBackgroundColor(c: string): void; disableVerticalSwipes?(): void;
     initDataUnsafe?: { user?: { first_name?: string; last_name?: string; username?: string; photo_url?: string } };
     CloudStorage?: { setItem(k: string, v: string, cb?: (e: unknown) => void): void; getItem(k: string, cb: (e: unknown, v?: string) => void): void };
@@ -18,6 +18,17 @@ export const buzz = (kind: "light" | "success" | "error" = "light") => {
     else w.HapticFeedback?.notificationOccurred(kind);
 };
 
+/** Uzum havolasi. /uz va /ru manzillar kirish sahifasiga burilib ketadi, tilsizi ilovaga ham, brauzerga ham ochiladi. */
+export const uzumUrl = (url: string) => url.replace(/^(https:\/\/(?:www\.)?uzum\.uz)\/(?:uz|ru|en)\//, "$1/");
+/** Tashqi havola: telefonda ilovasi bo'lsa o'sha, bo'lmasa brauzer ochiladi. */
+export function openUrl(raw: string) {
+    const url = uzumUrl(raw), w = webApp();
+    if (!w?.initData) return void window.open(url, "_blank", "noopener");
+    try { w.openLink(url); } catch { return void window.open(url, "_blank", "noopener"); }
+    // Kompyuterdagi Telegram ba'zan jim qoladi: oyna fokusda qolgan bo'lsa oddiy yo'l bilan ochiladi.
+    if (!/^(android|ios)/.test(w.platform ?? "")) setTimeout(() => { if (document.hasFocus() && !document.hidden) window.open(url, "_blank", "noopener"); }, 1200);
+}
+
 const ERRORS: Record<string, string> = {
     auth: "Ilovani yopib, botdan qayta oching.", no_card: "To'lov hozircha ulanmagan. Birozdan keyin urinib ko'ring.",
     out_of_stock: "Bu tovardan omborda yetarli emas. Sonini kamaytiring.", unavailable: "Savatdagi tovar sotuvdan olingan. Uni savatdan olib tashlang.",
@@ -30,6 +41,7 @@ const ERRORS: Record<string, string> = {
     article_exists: "Bu artikul do'konda bor. Ro'yxatdan topib tahrirlang.", not_found: "Bu yozuv topilmadi. Sahifani qayta oching.", empty_banner: "Bannerga rasm yoki sarlavha qo'ying.",
     file_big: "Fayl katta. 4 MB dan kichik faylni yuklang yoki uni botga yuboring.", bad_file: "Bu Uzum fayliga o'xshamaydi. To'ldirilgan .xlsm faylni tanlang.",
     empty_file: "Faylda tovar yo'q. Bo'sh shablonni yangilash uchun uni botga yuboring.", no_key: "Uzum kaliti hali ulanmagan. Hozircha to'ldirilgan faylni yuklang.",
+    no_shop: "Uzum kalit bilan do'kon ko'rsatmadi. Kalit yaratganda do'konni belgilang.",
     bad_key: "Uzum kalitni qabul qilmadi. Kabinetdan yangi kalit oling.", uzum_down: "Uzum javob bermadi. Birozdan keyin urinib ko'ring.",
     notify_failed: "Yuborib bo'lmadi. Birozdan keyin qayta urinib ko'ring.",
 };

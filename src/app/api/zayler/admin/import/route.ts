@@ -1,9 +1,11 @@
 // Zayler boshqaruvi: ro'yxatni O'QIYDI, saqlamaydi (saqlash — products, mode import).
+// ?auto=1 — ilova ochilganda: Uzum'dagi YANGI tovarlar darhol do'konga tushadi (10 daqiqada bir marta).
 // multipart file = to'ldirilgan Uzum .xlsm; JSON so'rov = Uzum kabinetidagi do'kon (Seller API).
 import { NextResponse } from "next/server";
 import JSZip from "jszip";
 import { readSheet } from "@/lib/uzum-bot/xlsx-read";
 import { adminOf, fail } from "@/lib/zayler/api";
+import { syncAndTell } from "@/lib/zayler/bot";
 import { pullUzum } from "@/lib/zayler/uzum-api";
 import { itemsFromSheet } from "@/lib/zayler/uzum-file";
 
@@ -14,6 +16,10 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
     const denied = await adminOf(req);
     if (denied) return denied;
+    if (new URL(req.url).searchParams.has("auto")) {
+        const r = await syncAndTell();
+        return NextResponse.json({ added: r?.added.length ?? 0, error: r?.error ?? null });
+    }
     if (!(req.headers.get("content-type") ?? "").startsWith("multipart/")) {
         const r = await pullUzum();
         return r.ok ? NextResponse.json({ items: r.items }) : fail(r.error, 409);

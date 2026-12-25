@@ -8,7 +8,7 @@ import type { Tariff } from "@/lib/zayler/delivery";
 import type { Banner, ImportItem, ProductInput } from "@/lib/zayler/product";
 import type { TemplateColumn } from "@/lib/zayler/uzum-file";
 import { CarPicker } from "./garage";
-import { Icon } from "./icons";
+import { Icon, UzumLogo } from "./icons";
 import { Go, Pic, Suggest } from "./kit";
 import { api, buzz, fitUpload } from "./telegram";
 
@@ -193,7 +193,7 @@ function Import({ tpl, uzumKey, have, say, oops, onSaved }: { tpl: Data["templat
     </>;
     return <>
         <label className="up g"><input type="file" accept=".xlsm,.xlsx" disabled={busy} onChange={(e) => { file(e.target.files?.[0]); e.target.value = ""; }} /><Icon n="file" size={28} /><span><b style={{ fontWeight: 550 }}>{busy ? "O'qilmoqda" : "To'ldirilgan Uzum faylini yuklang"}</b><span className="s" style={{ display: "block" }}>Tovarlar avval ro&apos;yxat bo&apos;lib ko&apos;rinadi</span></span></label>
-        <button className="tool g" disabled={busy} onClick={() => (uzumKey ? void read({ method: "POST" }) : say("Uzum kaliti ulanmagan. Botda /joyladim yozing, tartibi chiqadi"))}><Icon n="sync" size={28} /><span><b>Uzum&apos;dagi do&apos;kondan olish</b><span className="s">{uzumKey ? "Sotuvdagi tovarlar o'qiladi" : "Uzum kaliti hali ulanmagan"}</span></span></button>
+        <button className="tool g" disabled={busy} onClick={() => (uzumKey ? void read({ method: "POST" }) : say("Uzum kaliti ulanmagan. Botda /joyladim yozing, tartibi chiqadi"))}><UzumLogo size={30} /><span><b>Uzum&apos;dagi do&apos;kondan olish</b><span className="s">{uzumKey ? "Yangi tovarlar o'zi tushadi. Bosib narxlarni ham yangilang" : "Uzum kaliti hali ulanmagan"}</span></span></button>
         <h2>Uzum shabloni</h2>
         {tpl ? <p className="s">{tpl.date.slice(0, 10).split("-").reverse().join(".")} da yangilangan. Tovar formasidagi xususiyatlar shundan olinadi: {tpl.columns.map((c) => c.label).join("; ")}.</p> : <p className="s">Shablon hali yuklanmagan.</p>}
         <p className="s" style={{ marginTop: 8 }}>Yangilash uchun bo&apos;sh shablonni botga fayl qilib yuboring, bu forma ham yangilanadi.</p>
