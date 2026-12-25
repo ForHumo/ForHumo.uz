@@ -15,6 +15,7 @@ export interface AusAiRaw {
     maxPrice?: number | null;
     poi?: string[] | null;
     reply?: string | null;
+    heard?: string | null; // faqat ovozli so'rovda
 }
 
 export interface AusAiResult {
@@ -79,7 +80,10 @@ export function normalizeAiFilters(raw: AusAiRaw, allowedDistricts: string[]): A
 }
 
 /** Gemini uchun system ko'rsatmasi — ruxsat etilgan qiymatlar bilan. */
-export function ausAiSystem(allowedDistricts: string[]): string {
+const REPLY_LANG = { uz: "o'zbekcha", ru: "ruscha", en: "inglizcha" } as const;
+export type AusAiLang = keyof typeof REPLY_LANG;
+
+export function ausAiSystem(allowedDistricts: string[], lang: AusAiLang = "uz", voice = false): string {
     return `Sen "Humo AI" — AUS Realtor ko'chmas mulk platformasining xarita yordamchisisan.
 Rieltor ishchi erkin matn (o'zbek/rus) yozadi, sen uni qidiruv filtriga aylantirasan.
 FAQAT JSON qaytar, boshqa matn yo'q:
@@ -92,8 +96,20 @@ FAQAT JSON qaytar, boshqa matn yo'q:
   "minPrice": null,                       // eng kam narx (son, valyutasiz)
   "maxPrice": null,                       // eng ko'p narx/byudjet (son). "pulim 80000$" => 80000
   "poi": [],                              // yaqinida nima: school(maktab/bog'cha/univer), transit(transport/metro/bekat), medical(shifoxona), park(bog'/park), worship(masjid)
-  "reply": ""                             // 1 qisqa o'zbekcha jumla: nima topilganini tasdiqla
+  "reply": ""                             // 1 qisqa ${REPLY_LANG[lang]} jumla: nima topilganini tasdiqla${voice ? `,
+  "heard": ""                             // ovozda aynan nima deyilgani (o'zbekcha bo'lsa lotin yozuvida)` : ""}
 }
 Qoidalar: tumanni yuqoridagi ro'yxatdagi AYNAN yozilishiga moslashtir (masalan "chilonzordan" => "Chilonzor").
 Narx raqamini valyutasiz ber. Agar biror maydon aytilmagan bo'lsa, uni bo'sh/null qoldir.`;
+}
+
+/** Ovozli so'rov javobi xom matn bo'lib keladi (ba'zan ```json ichida). Obyekt bo'lmasa null. */
+export function parseVoiceJson(txt: string): AusAiRaw | null {
+    const m = /\{[\s\S]*\}/.exec(txt);
+    if (!m) return null;
+    try {
+        return JSON.parse(m[0]) as AusAiRaw;
+    } catch {
+        return null;
+    }
 }

@@ -4,6 +4,7 @@
 // AUS Realtor — Google Maps JS o'rami. Xarita/Sputnik, joriy joylashuv, pinlar, POI filtri, fullscreen.
 // Kalit: NEXT_PUBLIC_GOOGLE_MAPS_API_KEY (brauzer). Geocoding chaqirilmaydi.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useAusT } from "@/components/aus/use-aus-t";
 import { Map as MapIcon, Satellite, LocateFixed, Loader2, Plus, Minus, Maximize2, Minimize2, Layers, Check } from "lucide-react";
 import { AUS } from "@/lib/aus-theme";
 import { clusterPoints } from "@/lib/aus-cluster";
@@ -79,6 +80,7 @@ export default function AusMap({
     onFullscreenChange?: (fs: boolean) => void;
     cluster?: boolean; // ko'p ming pinni grid-klaster bilan ko'rsatish (zoom'da bo'linadi)
 }) {
+    const tr = useAusT();
     const divRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<any>(null);
     const markerObjs = useRef<any[]>([]);
@@ -103,7 +105,7 @@ export default function AusMap({
                 zoomControl: false,
                 gestureHandling: "greedy",
                 clickableIcons: false,
-                backgroundColor: AUS.surface2,
+                backgroundColor: "#1E2B24",
                 styles: buildStyles(new Set()),
             });
             setStatus("ready");
@@ -231,7 +233,7 @@ export default function AusMap({
                 const maps = window.google.maps;
                 const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
                 if (meMarker.current) meMarker.current.setMap(null);
-                meMarker.current = new maps.Marker({ position: p, map: mapRef.current, icon: dot(maps, MARKER_COLOR.me, 7), title: "Joriy joylashuv", zIndex: 200 });
+                meMarker.current = new maps.Marker({ position: p, map: mapRef.current, icon: dot(maps, MARKER_COLOR.me, 7), title: tr("Joriy joylashuv"), zIndex: 200 });
                 mapRef.current.panTo(p);
                 mapRef.current.setZoom(14);
                 setLocating(false);
@@ -244,7 +246,7 @@ export default function AusMap({
     if (status === "error") {
         return (
             <div className="flex items-center justify-center rounded-xl text-[13px]" style={{ height, background: AUS.surface2, border: `1px solid ${AUS.border}`, color: AUS.muted }}>
-                Xaritani yuklab bo&apos;lmadi (kalit sozlanmagan bo&apos;lishi mumkin).
+                {tr("Xaritani yuklab bo'lmadi (kalit sozlanmagan bo'lishi mumkin).")}
             </div>
         );
     }
@@ -268,38 +270,38 @@ export default function AusMap({
                     <div className="pointer-events-auto flex shrink-0 overflow-hidden rounded-lg text-[12px] font-medium shadow-lg" style={{ border: `1px solid ${AUS.border}` }}>
                         <button onClick={() => sat && toggleSat()} className="inline-flex items-center gap-1 px-2.5 py-1.5"
                             style={{ background: sat ? AUS.surface : AUS.bronze, color: sat ? AUS.ink2 : AUS.onBronze }}>
-                            <MapIcon size={13} /> Xarita
+                            <MapIcon size={13} /> {tr("Xarita")}
                         </button>
                         <button onClick={() => !sat && toggleSat()} className="inline-flex items-center gap-1 px-2.5 py-1.5"
                             style={{ background: sat ? AUS.bronze : AUS.surface, color: sat ? AUS.onBronze : AUS.ink2 }}>
-                            <Satellite size={13} /> Sputnik
+                            <Satellite size={13} /> {tr("Sputnik")}
                         </button>
                     </div>
                     {/* Filtrlar + Humo AI — Xarita/Sputnik yonida (fullscreen'da) */}
                     {overlayTop && <div className="pointer-events-auto min-w-0 flex-1">{overlayTop}</div>}
                     {/* POI filtri + fullscreen (o'ng; dropdown ABSOLUTE — filtrlarni pastga surmaydi) */}
                     <div className="pointer-events-auto relative flex shrink-0 gap-1.5">
-                        <button onClick={() => setPoiOpen((v) => !v)} aria-label="Xaritada ko'rsatish" title="Xaritada nimani ko'rsatish"
+                        <button onClick={() => setPoiOpen((v) => !v)} aria-label={tr("Xaritada ko'rsatish")} title={tr("Xaritada nimani ko'rsatish")}
                             className={ctrlBtn} style={{ ...ctrlStyle, background: poi.size ? AUS.bronze : AUS.surface, color: poi.size ? AUS.onBronze : AUS.bronzeDark }}>
                             <Layers size={16} />
                         </button>
-                        <button onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? "Kichraytirish" : "Kattalashtirish"} title={fullscreen ? "Kichraytirish" : "Kattalashtirish"} className={ctrlBtn} style={ctrlStyle}>
+                        <button onClick={() => setFullscreen((v) => !v)} aria-label={fullscreen ? tr("Kichraytirish") : tr("Kattalashtirish")} title={fullscreen ? tr("Kichraytirish") : tr("Kattalashtirish")} className={ctrlBtn} style={ctrlStyle}>
                             {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                         </button>
                         {poiOpen && (
                             <div className="absolute right-0 top-full z-10 mt-1.5 w-[230px] rounded-xl p-1.5 shadow-2xl" style={{ background: AUS.elevated, border: `1px solid ${AUS.borderStrong}` }}>
-                                <div className="px-2 py-1 text-[11px] font-semibold" style={{ color: AUS.muted }}>Xaritada ko&apos;rsatish</div>
-                                {[{ key: "all", label: "Hammasini ko'rsatish" }, ...POI_FEATURES].map((f) => {
+                                <div className="px-2 py-1 text-[11px] font-semibold" style={{ color: AUS.muted }}>{tr("Xaritada ko'rsatish")}</div>
+                                {[{ key: "all", label: tr("Hammasini ko'rsatish") }, ...POI_FEATURES].map((f) => {
                                     const on = poi.has(f.key);
                                     return (
                                         <button key={f.key} onClick={() => togglePoi(f.key)}
-                                            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition hover:bg-white/[0.05]"
+                                            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition hover:bg-[var(--aus-hover)]"
                                             style={{ color: on ? AUS.ink : AUS.ink2 }}>
                                             <span className="flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded"
                                                 style={{ background: on ? AUS.bronze : "transparent", border: on ? "none" : `1px solid ${AUS.borderStrong}` }}>
                                                 {on && <Check size={11} color={AUS.onBronze} />}
                                             </span>
-                                            {f.label}
+                                            {tr(f.label)}
                                         </button>
                                     );
                                 })}
@@ -316,9 +318,9 @@ export default function AusMap({
 
             {/* Zoom + joriy joylashuv (o'ng-past) */}
             <div className="absolute bottom-3 right-3 flex flex-col gap-1.5">
-                <button onClick={() => zoomBy(1)} aria-label="Yaqinlashtirish" className={ctrlBtn} style={ctrlStyle}><Plus size={16} /></button>
-                <button onClick={() => zoomBy(-1)} aria-label="Uzoqlashtirish" className={ctrlBtn} style={ctrlStyle}><Minus size={16} /></button>
-                <button onClick={locateMe} aria-label="Joriy joylashuv" title="Joriy joylashuv" className={ctrlBtn} style={ctrlStyle}>
+                <button onClick={() => zoomBy(1)} aria-label={tr("Yaqinlashtirish")} className={ctrlBtn} style={ctrlStyle}><Plus size={16} /></button>
+                <button onClick={() => zoomBy(-1)} aria-label={tr("Uzoqlashtirish")} className={ctrlBtn} style={ctrlStyle}><Minus size={16} /></button>
+                <button onClick={locateMe} aria-label={tr("Joriy joylashuv")} title={tr("Joriy joylashuv")} className={ctrlBtn} style={ctrlStyle}>
                     {locating ? <Loader2 size={16} className="animate-spin" /> : <LocateFixed size={16} />}
                 </button>
             </div>

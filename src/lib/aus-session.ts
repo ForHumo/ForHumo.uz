@@ -16,6 +16,7 @@ export interface AusAuthCtx {
     role: string;        // manager | dealer | admin
     humoId: string;
     isAdmin: boolean;
+    image?: string | null; // For Humo profil rasmi (faqat getAusAuth to'ldiradi)
 }
 
 /** Faqat QULF 1: aus_session cookie + AusUser faol. Humo ID tekshirmaydi.
@@ -42,10 +43,10 @@ export async function getAusAuth(): Promise<AusAuthCtx | null> {
     if (!session?.user?.email) return null;
     const profile = await prisma.userProfile.findUnique({
         where: { email: session.user.email },
-        select: { humoId: true },
+        select: { humoId: true, image: true },
     });
     if (!profile?.humoId || profile.humoId !== ctx.humoId) return null;
-    return ctx;
+    return { ...ctx, image: profile.image ?? session.user.image ?? null };
 }
 
 /** API route guard — 2 qulf. Yiqilsa 401. */

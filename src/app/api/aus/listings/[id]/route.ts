@@ -2,7 +2,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAusAuth } from "@/lib/aus-session";
-import type { AusListingDTO } from "@/lib/aus-listings";
+import { toListingDTO } from "@/lib/aus-listings";
+import { listingKey } from "@/lib/aus-trash";
 import { districtCentroid } from "@/lib/aus-geo";
 
 export type AusAreaBuyer = {
@@ -18,12 +19,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const l = await prisma.realtorListing.findUnique({ where: { id } });
     if (!l) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-    const listing: AusListingDTO = {
-        id: l.id, dealType: l.dealType, propertyType: l.propertyType, price: l.price, prevPrice: l.prevPrice,
-        currency: l.currency, rooms: l.rooms, areaM2: l.areaM2, floor: l.floor, district: l.district,
-        addressText: l.addressText, lat: l.lat, lng: l.lng, condition: l.condition, description: l.description,
-        sellerName: l.sellerName, phone: l.phone, photos: l.photos, importedAt: l.importedAt.toISOString(),
-    };
+    const key = listingKey(l);
+    const [saved, trash] = await Promise.all([
+        prisma.ausSaved.findUnique({ where: { ausUserId_key: { ausUserId: auth.uid, key } }, select: { id: true } }),
+        prisma.ausTrash.findUnique({ where: { key }, select: { reason: true, byName: true, trashedAt: true } }),
+    ]);
+    const listing = toListingDTO(l, new Set(saved ? [key] : []));
 
     // Shu uy tumanida "uy kerak" degan mijozlar — xaritada ko'k pin, bosilsa mijoz kartasi.
     // Mijozda koordinata yo'q; tuman markazi orqali mos keltiramiz (bir xil deal turi).
@@ -42,5 +43,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
             .slice(0, 40);
     }
 
-    return NextResponse.json({ listing, areaBuyers });
+    return NextResponse.json({ listing, areaBuyers, trash });
 }

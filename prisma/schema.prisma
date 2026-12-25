@@ -5113,6 +5113,33 @@ model AusUser {
   @@index([active])
 }
 
+// AUS umumiy Chiqitdon — bir xodim tashlasa hammaning ro'yxatidan yo'qoladi, 90 kundan keyin e'lon o'chadi.
+// key = manba havolasi (lib/aus-trash listingKey): e'lon id'si har importda o'zgaradi, havola o'zgarmaydi.
+// purgedAt to'lsa e'lon o'chirilgan, qator esa qoladi — keyingi import uni qaytarib keltirmasin.
+model AusTrash {
+  id         String    @id @default(cuid())
+  key        String    @unique
+  snapshot   Json                                  // kartani chizish uchun nusxa (telefon/ism yo'q)
+  reason     String                                // nega tashlandi — majburiy
+  byId       String                                // AusUser.id
+  byName     String                                // o'sha paytdagi login
+  trashedAt  DateTime  @default(now())
+  purgedAt   DateTime?
+
+  @@index([purgedAt, trashedAt])
+}
+
+// AUS shaxsiy Saqlanganlar — har xodim faqat o'zinikini ko'radi.
+model AusSaved {
+  id         String   @id @default(cuid())
+  ausUserId  String                                // AusUser.id
+  key        String                                // lib/aus-trash listingKey
+  snapshot   Json
+  savedAt    DateTime @default(now())
+
+  @@unique([ausUserId, key])
+}
+
 // AUS yopilgan sotuv yozuvi — maosh/komissiya shundan hisoblanadi. Kirituvchi = faqat admin (founder).
 // Stavkalar sotuv paytida AUS_RATES'dan ko'chiriladi (audit uchun o'zgarmas).
 model AusSale {

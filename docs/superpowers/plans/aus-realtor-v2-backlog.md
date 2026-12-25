@@ -4,6 +4,8 @@
 > 1-versiya (premium dizayn + quyidagi 7 tuzatish) tugagach qilinadi.
 > Bu fayl faqat eslatma — tasdiqlanган reja emas.
 
+> ✅ **HAMMASI BAJARILDI (2026-12-25):** quyidagi v2 talablari + e'lon sanasi + sotix.
+
 ## 2-versiya talablari
 
 1. **AI qidiruv (ovozli ham).** Qidiruvga erkin matn: "falon tumandan, falondaka etajli, falon summa atrofida uy kerak" deb yozilsa (yoki aytilsa), AI barcha e'lonlardan shunga mos uylarni chiqaradi. Ovoz orqali ham ishlasin (mikrofon → matn → filtr). Hozirgi `aus-listings.ts buildListingWhere` + `src/lib/ai.ts` ustiga quriladi; NL→filtr naqshi Market `api/ai/search` da bor.

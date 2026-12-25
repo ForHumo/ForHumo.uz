@@ -3,6 +3,7 @@
 // Public UI yo'q; faqat REALTOR_BOT_ALLOWED_IDS dagi 2-3 kishi.
 
 import { prisma } from "@/lib/prisma";
+import { hideTrashed } from "@/lib/aus-trash-data";
 import { findMatches, scoreMatch, type Match } from "@/lib/realtor-match";
 import { watermarkTiled } from "@/lib/realtor-watermark";
 import { aiText, aiJSON, aiAvailable } from "@/lib/ai";
@@ -308,6 +309,10 @@ function intOrNull(s?: string): number | null {
     const n = num(s);
     return n != null ? Math.round(n) : null;
 }
+function dateOrNull(s?: string): Date | null {
+    const d = s ? new Date(s) : null;
+    return d && !Number.isNaN(d.getTime()) ? d : null;
+}
 function photos(s?: string): string[] {
     if (!s) return [];
     return s.split(/[,;\s]+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u)).slice(0, 10);
@@ -460,6 +465,7 @@ export async function importCsv(text: string): Promise<ImportResult> {
             phone: get(r, "telefon") || null,
             postedBy: get(r, "kim") || null,
             photos: photos(get(r, "rasmlar")),
+            listedAt: dateOrNull(get(r, "sana")),
         }));
         await withSerializableRetry(async (tx) => {
             await tx.realtorListing.deleteMany({});
@@ -514,7 +520,7 @@ function listingHead(lang: Lang, l: RealtorListing, i: number): string {
 export async function buildSellersDump(limit = 30, lang: Lang = "uz"): Promise<string> {
     const total = await prisma.realtorListing.count();
     if (!total) return t(lang, "sellers.none");
-    const rows = await prisma.realtorListing.findMany({ orderBy: { listedAt: "desc" }, take: limit });
+    const rows = await prisma.realtorListing.findMany({ where: await hideTrashed(), orderBy: { listedAt: { sort: "desc", nulls: "last" } }, take: limit });
     const head = t(lang, "sellers.head", { total, n: rows.length }) + "\n";
     const body = rows.map((l, i) => {
         const bits = [priceBit(lang, l)];
@@ -558,7 +564,7 @@ export interface DailyReport { text: string; photos: { url: string; caption: str
 
 export async function buildDailyReport(maxListings = 40, lang: Lang = "uz"): Promise<DailyReport> {
     const [listings, buyers] = await Promise.all([
-        prisma.realtorListing.findMany({ take: 2000 }),
+        prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 }),
         prisma.realtorBuyer.findMany({ take: 2000 }),
     ]);
     const matches = findMatches(listings, buyers, 1000);
@@ -1579,7 +1585,7 @@ async function mgrFinalize(chatId: number | string, lang: Lang, managerName: str
     });
     await mgrClear(chatId);
 
-    const listings = await prisma.realtorListing.findMany({ take: 2000 });
+    const listings = await prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 });
     const matches = findMatches(listings, [buyer], 50);
 
     const dealers = await dealerChatIds();
@@ -1606,7 +1612,7 @@ async function handleFindHouses(cq: TgCallbackQuery): Promise<void> {
     if (!m || chatId == null) return;
     const buyer = await prisma.realtorBuyer.findUnique({ where: { id: m[1] } });
     if (!buyer) { await sendMessage(chatId, t(lang, "notfound")); return; }
-    const listings = await prisma.realtorListing.findMany({ take: 2000 });
+    const listings = await prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 });
     const matches = findMatches(listings, [buyer], 50);
     const n = await sendMatchCards(chatId, matches, { lang, header: "🏘 " + t(lang, "mgr.matches.header"), max: 10, silentIfEmpty: true });
     if (!n) await sendMessage(chatId, t(lang, "mgr.nomatch"));

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useAusT } from "@/components/aus/use-aus-t";
 import { Users, Plus, Loader2, ShieldAlert, Check, Copy, X } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
@@ -26,6 +27,7 @@ const ROLE_LABEL: Record<string, string> = {
 };
 
 export default function AusAdmin() {
+    const tr = useAusT();
     const [users, setUsers] = useState<AusUserRow[]>([]);
     const [state, setState] = useState<"loading" | "ok" | "denied">("loading");
     const [showForm, setShowForm] = useState(false);
@@ -52,8 +54,8 @@ export default function AusAdmin() {
         return (
             <div className="mx-auto flex max-w-[520px] flex-col items-center gap-2 px-4 py-24 text-center">
                 <ShieldAlert size={30} style={{ color: AUS.danger }} />
-                <p className="text-[15px] font-medium">Ruxsat yo&apos;q</p>
-                <p className="text-[13px]" style={{ color: AUS.muted }}>Bu bo&apos;lim faqat adminlar uchun.</p>
+                <p className="text-[15px] font-medium">{tr("Ruxsat yo'q")}</p>
+                <p className="text-[13px]" style={{ color: AUS.muted }}>{tr("Bu bo'lim faqat adminlar uchun.")}</p>
             </div>
         );
     }
@@ -63,13 +65,13 @@ export default function AusAdmin() {
             <div className="flex items-end justify-between gap-3">
                 <div>
                     <h1 className="flex items-center gap-2 text-[22px] font-semibold tracking-tight" style={{ fontFamily: AUS_FONT_DISPLAY }}>
-                        <Users size={20} style={{ color: AUS.bronze }} /> Foydalanuvchilar
+                        <Users size={20} style={{ color: AUS.bronze }} /> {tr("Foydalanuvchilar")}
                     </h1>
-                    <p className="mt-0.5 text-[13px]" style={{ color: AUS.muted }}>{users.length} ta</p>
+                    <p className="mt-0.5 text-[13px]" style={{ color: AUS.muted }}>{users.length} {tr("ta")}</p>
                 </div>
                 <button onClick={() => { setShowForm((v) => !v); setCreated(null); }}
                     className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium" style={{ background: AUS.bronze, color: AUS.onBronze }}>
-                    <Plus size={15} /> Yangi
+                    <Plus size={15} /> {tr("Yangi")}
                 </button>
             </div>
 
@@ -84,16 +86,16 @@ export default function AusAdmin() {
                                 <span className="truncate text-[14px] font-medium">@{u.username}</span>
                                 <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold"
                                     style={{ background: u.role === "admin" ? AUS.bronzeSoft : AUS.surface2, color: u.role === "admin" ? AUS.bronzeDark : AUS.muted }}>
-                                    {ROLE_LABEL[u.role] ?? u.role}
+                                    {tr(ROLE_LABEL[u.role] ?? u.role)}
                                 </span>
-                                {!u.active && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px]" style={{ background: AUS.dangerSoft, color: AUS.danger }}>o&apos;chirilgan</span>}
+                                {!u.active && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px]" style={{ background: AUS.dangerSoft, color: AUS.danger }}>{tr("o'chirilgan")}</span>}
                             </div>
                             <div className="mt-0.5 flex items-center gap-1 text-[12px]" style={{ color: AUS.muted }}>
                                 <span>{u.humoId}</span>
                                 {u.telegramId && (
                                     <span className="inline-flex items-center gap-1">
                                         ·{/* eslint-disable-next-line @next/next/no-img-element */}
-                                        <img src="/aus/telegram.png" alt="" width={15} height={15} style={{ objectFit: "contain" }} /> ulangan
+                                        <img src="/aus/telegram.png" alt="" width={15} height={15} style={{ objectFit: "contain" }} /> {tr("ulangan")}
                                     </span>
                                 )}
                             </div>
@@ -106,6 +108,7 @@ export default function AusAdmin() {
 }
 
 function CreateForm({ users, onClose, onCreated }: { users: AusUserRow[]; onClose: () => void; onCreated: (c: Created) => void }) {
+    const tr = useAusT();
     const [username, setUsername] = useState("");
     const [humoId, setHumoId] = useState("");
     const [role, setRole] = useState("manager");
@@ -117,7 +120,7 @@ function CreateForm({ users, onClose, onCreated }: { users: AusUserRow[]; onClos
     const [err, setErr] = useState("");
 
     const RECRUITER_OPTS: AusOpt[] = [
-        { value: "", label: "— yo'q —" },
+        { value: "", label: tr("— yo'q —") },
         ...users.map((u) => ({ value: u.id, label: `@${u.username}` })),
     ];
 
@@ -131,7 +134,7 @@ function CreateForm({ users, onClose, onCreated }: { users: AusUserRow[]; onClos
 
     async function submit() {
         const effectiveRole = role === CUSTOM ? customRole.trim() : role;
-        if (!effectiveRole) { setErr(ERR.role_invalid); return; }
+        if (!effectiveRole) { setErr(tr(ERR.role_invalid)); return; }
         setBusy(true); setErr("");
         try {
             const r = await fetch("/api/aus/users", {
@@ -143,10 +146,10 @@ function CreateForm({ users, onClose, onCreated }: { users: AusUserRow[]; onClos
             if (r.ok && d.ok && d.user) {
                 onCreated({ username: d.user.username, password: d.password ?? "", generated: !!d.generated });
             } else {
-                setErr(ERR[d.error ?? "invalid"] ?? "Xato.");
+                setErr(tr(ERR[d.error ?? "invalid"] ?? "Xato."));
             }
         } catch {
-            setErr("Ulanishda xato.");
+            setErr(tr("Ulanishda xato."));
         } finally {
             setBusy(false);
         }
@@ -158,65 +161,66 @@ function CreateForm({ users, onClose, onCreated }: { users: AusUserRow[]; onClos
     return (
         <div className="mt-4 rounded-xl p-4" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
             <div className="flex items-center justify-between">
-                <span className="text-[14px] font-semibold">Yangi foydalanuvchi</span>
-                <button onClick={onClose} aria-label="Yopish" className="rounded p-1 hover:bg-white/[0.05]"><X size={16} /></button>
+                <span className="text-[14px] font-semibold">{tr("Yangi foydalanuvchi")}</span>
+                <button onClick={onClose} aria-label={tr("Yopish")} className="rounded p-1 hover:bg-[var(--aus-hover)]"><X size={16} /></button>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                    <label className="text-[12px]" style={{ color: AUS.muted }}>Username (login)</label>
-                    <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="masalan: aziz" className={`mt-1 ${inputCls}`} style={inputStyle} />
+                    <label className="text-[12px]" style={{ color: AUS.muted }}>{tr("Username (login)")}</label>
+                    <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder={tr("masalan: aziz")} className={`mt-1 ${inputCls}`} style={inputStyle} />
                 </div>
                 <div>
                     <label className="text-[12px]" style={{ color: AUS.muted }}>Humo ID</label>
                     <input value={humoId} onChange={(e) => setHumoId(e.target.value)} placeholder="UZ1234567" className={`mt-1 ${inputCls}`} style={inputStyle} />
                 </div>
                 <div>
-                    <label className="text-[12px]" style={{ color: AUS.muted }}>Rol</label>
+                    <label className="text-[12px]" style={{ color: AUS.muted }}>{tr("Rol")}</label>
                     <div className="mt-1"><AusSelect value={role} onChange={setRole} options={ROLE_OPTS} minWidth={0} /></div>
                     {role === CUSTOM && (
-                        <input value={customRole} onChange={(e) => setCustomRole(e.target.value)} placeholder="Yangi rol nomi (mas: Buxgalter)"
+                        <input value={customRole} onChange={(e) => setCustomRole(e.target.value)} placeholder={tr("Yangi rol nomi (mas: Buxgalter)")}
                             className={`mt-2 ${inputCls}`} style={inputStyle} maxLength={32} />
                     )}
                 </div>
                 <div>
-                    <label className="text-[12px]" style={{ color: AUS.muted }}>Telegram ID (ixtiyoriy)</label>
-                    <input value={telegramId} onChange={(e) => setTelegramId(e.target.value)} placeholder="o'ziga yuborish uchun" className={`mt-1 ${inputCls}`} style={inputStyle} />
+                    <label className="text-[12px]" style={{ color: AUS.muted }}>{tr("Telegram ID (ixtiyoriy)")}</label>
+                    <input value={telegramId} onChange={(e) => setTelegramId(e.target.value)} placeholder={tr("o'ziga yuborish uchun")} className={`mt-1 ${inputCls}`} style={inputStyle} />
                 </div>
                 <div>
-                    <label className="text-[12px]" style={{ color: AUS.muted }}>Kim taklif qildi (ixtiyoriy)</label>
+                    <label className="text-[12px]" style={{ color: AUS.muted }}>{tr("Kim taklif qildi (ixtiyoriy)")}</label>
                     <div className="mt-1"><AusSelect value={recruitedById} onChange={setRecruitedById} options={RECRUITER_OPTS} minWidth={0} /></div>
                 </div>
                 <div className="sm:col-span-2">
-                    <label className="text-[12px]" style={{ color: AUS.muted }}>Parol (bo&apos;sh qoldirsangiz avtomatik yaratiladi)</label>
-                    <input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="kamida 6 belgi yoki bo'sh" className={`mt-1 ${inputCls}`} style={inputStyle} />
+                    <label className="text-[12px]" style={{ color: AUS.muted }}>{tr("Parol (bo'sh qoldirsangiz avtomatik yaratiladi)")}</label>
+                    <input value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tr("kamida 6 belgi yoki bo'sh")} className={`mt-1 ${inputCls}`} style={inputStyle} />
                 </div>
             </div>
             {err && <div className="mt-2 text-[12px]" style={{ color: AUS.danger }}>{err}</div>}
             <button onClick={submit} disabled={busy || !username || !humoId || (role === CUSTOM && !customRole.trim())}
                 className="mt-3 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-[13px] font-semibold disabled:opacity-50" style={{ background: AUS.bronze, color: AUS.onBronze }}>
-                {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Yaratish
+                {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} {tr("Yaratish")}
             </button>
         </div>
     );
 }
 
 function CredentialBox({ created, onDismiss }: { created: Created; onDismiss: () => void }) {
+    const tr = useAusT();
     const [copied, setCopied] = useState(false);
-    const text = `username: ${created.username}\nparol: ${created.password}`;
+    const text = tr("username: {0}\nparol: {1}", created.username, created.password);
     async function copy() {
         try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
     }
     return (
         <div className="mt-4 rounded-xl p-4" style={{ background: AUS.bronzeSoft, border: `1px solid ${AUS.bronze}` }}>
             <div className="flex items-center justify-between">
-                <span className="text-[13px] font-semibold" style={{ color: AUS.bronzeDark }}>Foydalanuvchi yaratildi — parolni hozir saqlang</span>
-                <button onClick={onDismiss} aria-label="Yopish" className="rounded p-1"><X size={15} /></button>
+                <span className="text-[13px] font-semibold" style={{ color: AUS.bronzeDark }}>{tr("Foydalanuvchi yaratildi — parolni hozir saqlang")}</span>
+                <button onClick={onDismiss} aria-label={tr("Yopish")} className="rounded p-1"><X size={15} /></button>
             </div>
-            <p className="mt-1 text-[12px]" style={{ color: AUS.ink2 }}>Parol boshqa ko&apos;rsatilmaydi. Foydalanuvchiga bering.</p>
+            <p className="mt-1 text-[12px]" style={{ color: AUS.ink2 }}>{tr("Parol boshqa ko'rsatilmaydi. Foydalanuvchiga bering.")}</p>
             <div className="mt-2 flex items-center justify-between gap-2 rounded-lg px-3 py-2" style={{ background: AUS.surface, border: `1px solid ${AUS.border}` }}>
                 <code className="truncate text-[13px]" style={{ color: AUS.ink }}>@{created.username} · {created.password}</code>
                 <button onClick={copy} className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium" style={{ color: AUS.bronzeDark }}>
-                    {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Nusxalandi" : "Nusxa"}
+                    {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? tr("Nusxalandi") : tr("Nusxa")}
                 </button>
             </div>
         </div>

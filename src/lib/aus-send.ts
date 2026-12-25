@@ -1,5 +1,6 @@
 // AUS Realtor — botga yuborish rejasi (sof, test qilinadigan). RealtorListing TEGILMAYDI.
 import { formatRealtorPrice } from "@/lib/aus-listings";
+import { areaText } from "@/lib/aus-area";
 
 export type SendFields = { photos: boolean; location: boolean; full: boolean; phone: boolean };
 
@@ -51,7 +52,7 @@ export function buildSendPlan(l: PlanListing, fields: SendFields, photoIndexes?:
         const specs = [
             l.propertyType || null,
             l.rooms != null ? `${l.rooms} xona` : null,
-            l.areaM2 != null ? `${l.areaM2} m²` : null,
+            areaText(l),
             l.floor ? `${l.floor} qavat` : null,
             l.condition || null,
         ].filter(Boolean).join(" · ");

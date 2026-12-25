@@ -2,6 +2,7 @@
 
 // AUS Realtor — umumiy UI primitivlari. Native <select> ISHLATILMAYDI (styled dropdown).
 import { useState, useRef, useEffect } from "react";
+import { useAusT } from "@/components/aus/use-aus-t";
 import { ChevronDown, Check } from "lucide-react";
 import { AUS } from "@/lib/aus-theme";
 
@@ -20,6 +21,7 @@ export function AusSelect({
     placeholder?: string;
     minWidth?: number;
 }) {
+    const tr = useAusT();
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -35,7 +37,7 @@ export function AusSelect({
             <button type="button" onClick={() => setOpen((o) => !o)}
                 className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-[13px]"
                 style={{ background: AUS.surface, border: `1px solid ${AUS.border}`, color: sel ? AUS.ink : AUS.muted }}>
-                <span className="truncate">{sel ? sel.label : placeholder}</span>
+                <span className="truncate">{sel ? tr(sel.label) : placeholder}</span>
                 <ChevronDown size={14} style={{ color: AUS.muted }} />
             </button>
             {open && (
@@ -45,9 +47,9 @@ export function AusSelect({
                         const active = o.value === value;
                         return (
                             <button key={o.value} type="button" onClick={() => { onChange(o.value); setOpen(false); }}
-                                className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-white/[0.05]"
+                                className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-[var(--aus-hover)]"
                                 style={{ color: active ? AUS.bronzeDark : AUS.ink2, fontWeight: active ? 600 : 400 }}>
-                                <span className="truncate">{o.label}</span>
+                                <span className="truncate">{tr(o.label)}</span>
                                 {active && <Check size={14} style={{ color: AUS.bronze }} />}
                             </button>
                         );
@@ -72,6 +74,7 @@ export function AusMultiSelect({
     placeholder?: string;
     minWidth?: number;
 }) {
+    const tr = useAusT();
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -85,7 +88,7 @@ export function AusMultiSelect({
         onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
     }
     const sel = options.filter((o) => values.includes(o.value));
-    const label = sel.length === 0 ? placeholder : sel.length === 1 ? sel[0].label : `${sel[0].label} +${sel.length - 1}`;
+    const label = sel.length === 0 ? placeholder : sel.length === 1 ? tr(sel[0].label) : `${tr(sel[0].label)} +${sel.length - 1}`;
     return (
         <div ref={ref} className="relative" style={{ minWidth }}>
             <button type="button" onClick={() => setOpen((o) => !o)}
@@ -99,21 +102,21 @@ export function AusMultiSelect({
                     style={{ background: AUS.elevated, border: `1px solid ${AUS.borderStrong}`, boxShadow: "0 16px 36px -16px rgba(0,0,0,0.7)" }}>
                     {sel.length > 0 && (
                         <button type="button" onClick={() => onChange([])}
-                            className="mb-1 w-full rounded-md px-2.5 py-1 text-left text-[12px] transition hover:bg-white/[0.05]" style={{ color: AUS.muted }}>
-                            Tozalash ({sel.length})
+                            className="mb-1 w-full rounded-md px-2.5 py-1 text-left text-[12px] transition hover:bg-[var(--aus-hover)]" style={{ color: AUS.muted }}>
+                            {tr("Tozalash (")}{sel.length})
                         </button>
                     )}
                     {options.map((o) => {
                         const active = values.includes(o.value);
                         return (
                             <button key={o.value} type="button" onClick={() => toggle(o.value)}
-                                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-white/[0.05]"
+                                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-[var(--aus-hover)]"
                                 style={{ color: active ? AUS.ink : AUS.ink2 }}>
                                 <span className="flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded"
                                     style={{ background: active ? AUS.bronze : "transparent", border: active ? "none" : `1px solid ${AUS.borderStrong}` }}>
                                     {active && <Check size={11} color={AUS.onBronze} />}
                                 </span>
-                                <span className="truncate">{o.label}</span>
+                                <span className="truncate">{tr(o.label)}</span>
                             </button>
                         );
                     })}
@@ -131,11 +134,13 @@ export function AusSwitch({
     onToggle,
     disabled,
     asChild = false,
+    label,
 }: {
     on: boolean;
     onToggle?: () => void;
     disabled?: boolean;
     asChild?: boolean;
+    label?: string;
 }) {
     const track = {
         background: on ? AUS.bronze : AUS.surface2,
@@ -143,7 +148,7 @@ export function AusSwitch({
     } as const;
     const knob = {
         left: on ? 19 : 3,
-        background: AUS.ink,
+        background: "#FFFFFF",
         boxShadow: "0 1px 2px rgba(0,0,0,0.45)",
     } as const;
     const body = (
@@ -157,7 +162,7 @@ export function AusSwitch({
         );
     }
     return (
-        <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={onToggle}
+        <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onToggle}
             className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition disabled:opacity-40" style={track}>
             {body}
         </button>
@@ -178,20 +183,22 @@ export function AusPriceRange({
     onMax: (v: string) => void;
     currency?: string;
 }) {
+    const tr = useAusT();
     const clean = (v: string) => v.replace(/[^0-9]/g, "");
     const style = { background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink } as const;
     return (
         <div className="inline-flex items-center gap-1.5">
             <input value={min} onChange={(e) => onMin(clean(e.target.value))} inputMode="numeric"
-                placeholder={`${currency} dan`} className="w-[96px] rounded-lg px-2.5 py-2 text-[13px] outline-none" style={style} />
+                placeholder={tr("{0} dan", currency)} className="w-[96px] rounded-lg px-2.5 py-2 text-[13px] outline-none" style={style} />
             <span className="text-[13px]" style={{ color: AUS.muted }}>–</span>
             <input value={max} onChange={(e) => onMax(clean(e.target.value))} inputMode="numeric"
-                placeholder={`${currency} gacha`} className="w-[96px] rounded-lg px-2.5 py-2 text-[13px] outline-none" style={style} />
+                placeholder={tr("{0} gacha", currency)} className="w-[96px] rounded-lg px-2.5 py-2 text-[13px] outline-none" style={style} />
         </div>
     );
 }
 
 export function AusSegment({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: AusOpt[] }) {
+    const tr = useAusT();
     return (
         <div className="inline-flex rounded-lg p-0.5" style={{ background: AUS.surface2, border: `1px solid ${AUS.border}` }}>
             {options.map((o) => {
@@ -202,7 +209,7 @@ export function AusSegment({ value, onChange, options }: { value: string; onChan
                         style={active
                             ? { background: AUS.elevated, color: AUS.ink, boxShadow: "0 1px 2px rgba(0,0,0,0.3)" }
                             : { color: AUS.muted }}>
-                        {o.label}
+                        {tr(o.label)}
                     </button>
                 );
             })}

@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAusAuth } from "@/lib/aus-session";
 import { scoreMatch } from "@/lib/realtor-match";
+import { NEWEST_FIRST } from "@/lib/aus-listings";
+import { hideTrashed } from "@/lib/aus-trash-data";
 import type { AusBuyerDTO } from "@/lib/aus-buyers";
 
 const STAGE_RANK: Record<string, number> = { DEAD: 0, NEW: 1, CONTACTED: 2, VIEWING: 3, DEAL: 4, CLOSED: 5 };
@@ -11,9 +13,10 @@ export async function GET() {
     const auth = await requireAusAuth();
     if (auth instanceof NextResponse) return auth;
 
+    const where = await hideTrashed();
     const [buyers, listings, leads] = await Promise.all([
         prisma.realtorBuyer.findMany({ orderBy: { importedAt: "desc" } }),
-        prisma.realtorListing.findMany({ orderBy: { importedAt: "desc" }, take: 1500 }),
+        prisma.realtorListing.findMany({ where, orderBy: NEWEST_FIRST, take: 1500 }),
         prisma.realtorLead.findMany({ select: { buyerId: true, status: true } }),
     ]);
 

@@ -2,25 +2,27 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAusAuth } from "@/lib/aus-session";
+import { hideTrashed } from "@/lib/aus-trash-data";
 
 export async function GET() {
     const auth = await requireAusAuth();
     if (auth instanceof NextResponse) return auth;
 
+    const live = await hideTrashed();
     const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000);
 
     const [
         listingsTotal, saleCount, rentCount, newWeek, buyersTotal,
         byDistrict, leadsByStatus,
     ] = await Promise.all([
-        prisma.realtorListing.count(),
-        prisma.realtorListing.count({ where: { dealType: "SALE" } }),
-        prisma.realtorListing.count({ where: { dealType: "RENT" } }),
-        prisma.realtorListing.count({ where: { importedAt: { gte: weekAgo } } }),
+        prisma.realtorListing.count({ where: live }),
+        prisma.realtorListing.count({ where: { AND: [live, { dealType: "SALE" }] } }),
+        prisma.realtorListing.count({ where: { AND: [live, { dealType: "RENT" }] } }),
+        prisma.realtorListing.count({ where: { AND: [live, { listedAt: { gte: weekAgo } }] } }),
         prisma.realtorBuyer.count(),
         prisma.realtorListing.groupBy({
             by: ["district"],
-            where: { district: { not: null } },
+            where: { AND: [live, { district: { not: null } }] },
             _count: { _all: true },
             orderBy: { _count: { district: "desc" } },
             take: 6,

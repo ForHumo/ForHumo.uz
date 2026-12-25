@@ -3,6 +3,7 @@
 // AUS Realtor — yangi sotuv kiritish formasi (modal). FAQAT admin ko'radi/ishlatadi.
 // Taqsimot "taxminiy" — haqiqiy recruiterAgentni (mijoz rieltorining taklifchisi) server hal qiladi.
 import { useEffect, useState } from "react";
+import { useAusT } from "@/components/aus/use-aus-t";
 import { X, Loader2, Save } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
@@ -31,6 +32,7 @@ export default function AusSaleForm({
     onClose: () => void;
     onSaved: () => void;
 }) {
+    const tr = useAusT();
     const [saleAmount, setSaleAmount] = useState("");
     const [commission, setCommission] = useState("");
     const [currency, setCurrency] = useState<AusCur>("USD");
@@ -54,7 +56,7 @@ export default function AusSaleForm({
     const pct = (n: number) => `${Math.round(n * 10000) / 100}%`;
 
     const buyerOpts: AusOpt[] = workers.map((w) => ({ value: w.uid, label: `${w.displayName} (@${w.username})` }));
-    const listerOpts: AusOpt[] = [{ value: "", label: "— yo'q —" }, ...buyerOpts];
+    const listerOpts: AusOpt[] = [{ value: "", label: tr("— yo'q —") }, ...buyerOpts];
 
     const comm = Number(commission) || 0;
     const buyerCut = comm * rates.buyer;
@@ -74,7 +76,7 @@ export default function AusSaleForm({
 
     async function submit() {
         if (!buyerAgentId) {
-            setErr(ERR.buyer_required);
+            setErr(tr(ERR.buyer_required));
             return;
         }
         setBusy(true);
@@ -97,10 +99,10 @@ export default function AusSaleForm({
             if (r.ok && d.sale) {
                 onSaved();
             } else {
-                setErr(ERR[d.error ?? "invalid_body"] ?? "Xato.");
+                setErr(tr(ERR[d.error ?? "invalid_body"] ?? "Xato."));
             }
         } catch {
-            setErr("Ulanishda xato.");
+            setErr(tr("Ulanishda xato."));
         } finally {
             setBusy(false);
         }
@@ -112,67 +114,67 @@ export default function AusSaleForm({
 
     return (
         <div
-            className="fixed inset-0 z-[120] flex items-center justify-center p-4"
+            className="aus-overlay fixed inset-0 z-[120] flex items-center justify-center p-4"
             style={{ background: "rgba(0,0,0,0.6)" }}
             onClick={onClose}
         >
             <div
-                className="max-h-[92vh] w-full max-w-[560px] overflow-auto rounded-2xl p-5"
+                className="aus-pop max-h-[92vh] w-full max-w-[560px] overflow-auto rounded-2xl p-5"
                 style={{ background: AUS.surface, border: `1px solid ${AUS.borderStrong}` }}
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="flex items-center justify-between">
                     <span className="text-[16px] font-semibold" style={{ fontFamily: AUS_FONT_DISPLAY }}>
-                        Yangi sotuv
+                        {tr("Yangi sotuv")}
                     </span>
-                    <button onClick={onClose} aria-label="Yopish" className="rounded p-1 hover:bg-white/[0.05]">
+                    <button onClick={onClose} aria-label={tr("Yopish")} className="rounded p-1 hover:bg-[var(--aus-hover)]">
                         <X size={16} />
                     </button>
                 </div>
 
                 <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                        <label className={labelCls} style={{ color: AUS.muted }}>Uy sotuv narxi</label>
+                        <label className={labelCls} style={{ color: AUS.muted }}>{tr("Uy sotuv narxi")}</label>
                         <input value={saleAmount} onChange={(e) => setSaleAmount(e.target.value.replace(/[^0-9]/g, ""))}
                             inputMode="numeric" placeholder="50000" className={`mt-1 ${inputCls}`} style={inputStyle} />
                     </div>
                     <div>
-                        <label className={labelCls} style={{ color: AUS.muted }}>Valyuta</label>
+                        <label className={labelCls} style={{ color: AUS.muted }}>{tr("Valyuta")}</label>
                         <div className="mt-1"><AusSelect value={currency} onChange={(v) => setCurrency(v as AusCur)} options={CUR_OPTS} minWidth={0} /></div>
                     </div>
                     <div>
-                        <label className={labelCls} style={{ color: AUS.muted }}>AUS komissiyasi (baza)</label>
+                        <label className={labelCls} style={{ color: AUS.muted }}>{tr("AUS komissiyasi (baza)")}</label>
                         <input value={commission} onChange={(e) => setCommission(e.target.value.replace(/[^0-9]/g, ""))}
                             inputMode="numeric" placeholder="500" className={`mt-1 ${inputCls}`} style={inputStyle} />
                     </div>
                     <div>
-                        <label className={labelCls} style={{ color: AUS.muted }}>Sotilgan sana</label>
+                        <label className={labelCls} style={{ color: AUS.muted }}>{tr("Sotilgan sana")}</label>
                         <input type="date" value={soldAt} onChange={(e) => setSoldAt(e.target.value)} className={`mt-1 ${inputCls}`} style={inputStyle} />
                     </div>
                     <div>
-                        <label className={labelCls} style={{ color: AUS.muted }}>Mijoz rieltori ({pct(rates.buyer)})</label>
-                        <div className="mt-1"><AusSelect value={buyerAgentId} onChange={setBuyerAgentId} options={buyerOpts} placeholder="Xodim tanlang" minWidth={0} /></div>
+                        <label className={labelCls} style={{ color: AUS.muted }}>{tr("Mijoz rieltori (")}{pct(rates.buyer)})</label>
+                        <div className="mt-1"><AusSelect value={buyerAgentId} onChange={setBuyerAgentId} options={buyerOpts} placeholder={tr("Xodim tanlang")} minWidth={0} /></div>
                     </div>
                     <div>
-                        <label className={labelCls} style={{ color: AUS.muted }}>Uy rieltori ({pct(rates.lister)}, ixtiyoriy)</label>
+                        <label className={labelCls} style={{ color: AUS.muted }}>{tr("Uy rieltori (")}{pct(rates.lister)}{tr(", ixtiyoriy)")}</label>
                         <div className="mt-1"><AusSelect value={listerAgentId} onChange={setListerAgentId} options={listerOpts} minWidth={0} /></div>
                     </div>
                     <div className="sm:col-span-2">
-                        <label className={labelCls} style={{ color: AUS.muted }}>Izoh (ixtiyoriy)</label>
-                        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="qo'shimcha izoh" className={`mt-1 ${inputCls}`} style={inputStyle} />
+                        <label className={labelCls} style={{ color: AUS.muted }}>{tr("Izoh (ixtiyoriy)")}</label>
+                        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("qo'shimcha izoh")} className={`mt-1 ${inputCls}`} style={inputStyle} />
                     </div>
                 </div>
 
                 <div className="mt-3 rounded-lg px-3 py-2 text-[12px] leading-relaxed" style={{ background: AUS.surface2, border: `1px solid ${AUS.border}`, color: AUS.ink2 }}>
-                    <span style={{ color: AUS.muted }}>Taqsimot (taxminiy): </span>
-                    Mijoz rieltori {formatAusPrice(buyerCut, currency)} · Uy rieltori {listerAgentId ? formatAusPrice(listerCut, currency) : "—"} · Taklif +{pct(rates.recruiter)} {formatAusPrice(recrCut, currency)} · AUS {formatAusPrice(ausCut, currency)}
+                    <span style={{ color: AUS.muted }}>{tr("Taqsimot (taxminiy):")} </span>
+                    {tr("Mijoz rieltori")} {formatAusPrice(buyerCut, currency)} {tr("· Uy rieltori")} {listerAgentId ? formatAusPrice(listerCut, currency) : "—"} {tr("· Taklif +")}{pct(rates.recruiter)} {formatAusPrice(recrCut, currency)} · AUS {formatAusPrice(ausCut, currency)}
                 </div>
 
                 {err && <div className="mt-2 text-[12px]" style={{ color: AUS.danger }}>{err}</div>}
                 <button onClick={submit} disabled={busy || !saleAmount || !commission || !buyerAgentId}
                     className="mt-3 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-[13px] font-semibold disabled:opacity-50"
                     style={{ background: AUS.bronze, color: AUS.onBronze }}>
-                    {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Saqlash
+                    {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {tr("Saqlash")}
                 </button>
             </div>
         </div>

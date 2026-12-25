@@ -3,11 +3,16 @@
 // AUS Realtor — "Xaritada ko'rish": filtrlangan koordinatali e'lonlar + mijozlar xaritada pin.
 // E'lonlar yengil `/api/aus/listings/map` endpointidan keladi (barcha koordinatali e'lon),
 // AusMap ularni grid-klaster bilan ko'rsatadi (zoom'da bo'linadi) — minglab pin qotmasin.
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useAusT, type AusTr } from "@/components/aus/use-aus-t";
 import { Link } from "@/i18n/routing";
-import { List, Loader2, MapPin, ExternalLink, X, Phone, Users } from "lucide-react";
-import { AUS, AUS_FONT_DISPLAY, AUS_AI_LOGO_WHITE, AUS_AI_LOGO_DARK } from "@/lib/aus-theme";
+import { List, Loader2, MapPin, ExternalLink, X, Users } from "lucide-react";
+import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { type AusMapPoint } from "@/lib/aus-listings";
+import { areaText } from "@/lib/aus-area";
+import AusAiSearch, { type AusAiFilters } from "@/components/aus/aus-ai-search";
+import AusListedDate from "@/components/aus/aus-listed-date";
+import PhoneCopy from "@/components/aus/phone-copy";
 import { type AusBuyerDTO } from "@/lib/aus-buyers";
 import { useAusCurrency } from "@/components/aus/use-aus-currency";
 import { geoWithJitter, districtCentroid } from "@/lib/aus-geo";
@@ -15,7 +20,7 @@ import { AusSegment, AusMultiSelect, AusPriceRange, type AusOpt } from "@/compon
 import { AusLocationFilter } from "@/components/aus/aus-location-filter";
 import AusMap, { type AusMarker } from "@/components/aus/aus-map";
 
-const FILTER_KEYS = ["deal", "district", "propertyType", "floor", "rooms"] as const;
+const FILTER_KEYS = ["deal", "district", "propertyType", "floor", "rooms", "minPrice", "maxPrice"] as const;
 
 const DEAL_OPTS: AusOpt[] = [{ value: "", label: "Hammasi" }, { value: "SALE", label: "Sotuv" }, { value: "RENT", label: "Ijara" }];
 const ROOM_OPTS: AusOpt[] = ["1", "2", "3", "4", "5"].map((r) => ({ value: r, label: `${r} xona` }));
@@ -35,14 +40,15 @@ type Active = { kind: "house"; l: AusMapPoint } | { kind: "buyer"; b: AusBuyerDT
 
 type Fmt = (price: number | null | undefined, cur: string | null | undefined) => string;
 
-function buyerBudget(b: AusBuyerDTO, fmt: Fmt): string {
+function buyerBudget(b: AusBuyerDTO, fmt: Fmt, tr: AusTr): string {
     const cur = b.currency || "y.e";
     if (b.budgetMax) return fmt(b.budgetMax, cur);
     if (b.budgetMin) return `${fmt(b.budgetMin, cur)}+`;
-    return "Byudjet ko'rsatilmagan";
+    return tr("Byudjet ko'rsatilmagan");
 }
 
 export default function AusMapView({ initial }: { initial: Record<string, string | string[] | undefined> }) {
+    const tr = useAusT();
     const baseline = useMemo(() => {
         const o: Record<string, string> = {};
         for (const k of FILTER_KEYS) {
@@ -59,8 +65,8 @@ export default function AusMapView({ initial }: { initial: Record<string, string
     const [propertyType, setPropertyType] = useState<string[]>(baseline.propertyType ? baseline.propertyType.split(",") : []);
     const [rooms, setRooms] = useState<string[]>(baseline.rooms ? baseline.rooms.split(",") : []);
     const [floor, setFloor] = useState(baseline.floor || "");
-    const [minPrice, setMinPrice] = useState("");
-    const [maxPrice, setMaxPrice] = useState("");
+    const [minPrice, setMinPrice] = useState(baseline.minPrice || "");
+    const [maxPrice, setMaxPrice] = useState(baseline.maxPrice || "");
     const [placeMode, setPlaceMode] = useState<"uylar" | "mijozlar" | "hammasi">("uylar");
     const [aiPoi, setAiPoi] = useState<string[]>([]);
     const [isFs, setIsFs] = useState(false);
@@ -142,50 +148,21 @@ export default function AusMapView({ initial }: { initial: Record<string, string
         }
         for (const p of placedBuyers) {
             const a: Active = { kind: "buyer", b: p.b };
-            out.push({ id: "b-" + p.b.id, lat: p.lat, lng: p.lng, kind: "buyer", title: `${p.b.name || "Mijoz"} · ${buyerBudget(p.b, fmt)}`, onClick: () => setActive(a), onHover: () => setActive(a) });
+            out.push({ id: "b-" + p.b.id, lat: p.lat, lng: p.lng, kind: "buyer", title: `${p.b.name || tr("Mijoz")} · ${buyerBudget(p.b, fmt, tr)}`, onClick: () => setActive(a), onHover: () => setActive(a) });
         }
         return out;
-    }, [placedHouses, placedBuyers, fmt]);
+    }, [placedHouses, placedBuyers, fmt, tr]);
 
     // ── Humo AI ──
-    const [aiText, setAiText] = useState("");
-    const [aiBusy, setAiBusy] = useState(false);
-    const [aiReply, setAiReply] = useState("");
-    const [aiErr, setAiErr] = useState("");
-
-    async function askHumoAi(e?: FormEvent) {
-        e?.preventDefault();
-        const text = aiText.trim();
-        if (!text || aiBusy) return;
-        setAiBusy(true); setAiErr(""); setAiReply("");
-        try {
-            const r = await fetch("/api/aus/ai-search", {
-                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
-            });
-            const d = await r.json();
-            if (!r.ok) { setAiErr(d?.error || "Xatolik yuz berdi"); return; }
-            const q = (d.query || {}) as Record<string, string>;
-            const poi = Array.isArray(d.poi) ? (d.poi as string[]) : [];
-            setDeal(q.deal === "SALE" || q.deal === "RENT" ? q.deal : "");
-            setDistrict(q.district ? q.district.split(",") : []);
-            setPropertyType(q.propertyType ? q.propertyType.split(",") : []);
-            setRooms(q.rooms ? q.rooms.split(",") : []);
-            setFloor(q.floor || "");
-            setMinPrice(q.minPrice || "");
-            setMaxPrice(q.maxPrice || "");
-            setAiPoi(poi);
-            setAiReply(d.reply || "");
-            if (Object.keys(q).length === 0 && poi.length === 0) setAiErr("Filtr aniqlanmadi — tuman, narx yoki xonani aniqroq yozing.");
-        } catch {
-            setAiErr("Tarmoq xatosi — qayta urinib ko'ring");
-        } finally {
-            setAiBusy(false);
-        }
-    }
-
-    function clearAll() {
-        setDeal(""); setDistrict([]); setPropertyType([]); setRooms([]); setFloor(""); setMinPrice(""); setMaxPrice("");
-        setAiPoi([]); setAiReply(""); setAiErr(""); setAiText("");
+    function applyAi({ query: q, poi }: AusAiFilters) {
+        setDeal(q.deal ?? "");
+        setDistrict(q.district ? q.district.split(",") : []);
+        setPropertyType(q.propertyType ? q.propertyType.split(",") : []);
+        setRooms(q.rooms ? q.rooms.split(",") : []);
+        setFloor(q.floor ?? "");
+        setMinPrice(q.minPrice ?? "");
+        setMaxPrice(q.maxPrice ?? "");
+        setAiPoi(poi);
     }
 
     const anyFilter = !!(deal || district.length || propertyType.length || rooms.length || floor || minPrice || maxPrice || aiPoi.length);
@@ -198,53 +175,33 @@ export default function AusMapView({ initial }: { initial: Record<string, string
             <div className="flex flex-wrap items-center gap-2">
                 <AusSegment value={deal} onChange={setDeal} options={DEAL_OPTS} />
                 <AusLocationFilter value={district} onChange={setDistrict} regionMinWidth={140} districtMinWidth={150} />
-                <AusMultiSelect values={propertyType} onChange={setPropertyType} options={TYPE_OPTS} placeholder="Uy turi" minWidth={118} />
-                <AusMultiSelect values={rooms} onChange={setRooms} options={ROOM_OPTS} placeholder="Xonalar" minWidth={108} />
+                <AusMultiSelect values={propertyType} onChange={setPropertyType} options={TYPE_OPTS} placeholder={tr("Uy turi")} minWidth={118} />
+                <AusMultiSelect values={rooms} onChange={setRooms} options={ROOM_OPTS} placeholder={tr("Xonalar")} minWidth={108} />
                 <AusPriceRange min={minPrice} max={maxPrice} onMin={setMinPrice} onMax={setMaxPrice} />
                 <input value={floor} onChange={(e) => setFloor(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric"
-                    placeholder="Qavat" className="w-[84px] rounded-lg px-3 py-2 text-[13px] outline-none" style={inputStyle} />
+                    placeholder={tr("Qavat")} className="w-[84px] rounded-lg px-3 py-2 text-[13px] outline-none" style={inputStyle} />
                 <AusSegment value={placeMode} onChange={(v) => setPlaceMode(v as typeof placeMode)} options={PLACE_OPTS} />
-                {/* Humo AI — ixcham, filtrlar yonidagi bo'sh joyda */}
-                <form onSubmit={askHumoAi} className="flex min-w-[240px] flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5"
-                    style={{ background: AUS.surface, border: `1px solid ${aiReply || aiErr ? AUS.bronze : AUS.borderStrong}` }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={AUS_AI_LOGO_WHITE} alt="Humo AI" width={18} height={18} className="shrink-0" style={{ objectFit: "contain" }} />
-                    <input value={aiText} onChange={(e) => setAiText(e.target.value)} disabled={aiBusy}
-                        placeholder="Humo AI: Chilonzordan 2 xona, 80000$ gacha"
-                        className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:opacity-60" style={{ color: AUS.ink }} />
-                    {anyFilter && (
-                        <button type="button" onClick={clearAll} className="shrink-0 rounded-md px-1.5 py-1 text-[12px]" style={{ color: AUS.muted }}>Tozalash</button>
-                    )}
-                    <button type="submit" disabled={aiBusy || !aiText.trim()}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-semibold disabled:opacity-50"
-                        style={{ background: AUS.bronze, color: AUS.onBronze }}>
-                        {aiBusy ? <Loader2 size={14} className="animate-spin" /> : (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={AUS_AI_LOGO_DARK} alt="" width={15} height={15} style={{ objectFit: "contain" }} />
-                        )} So&apos;rash
-                    </button>
-                </form>
+                {/* Humo AI — filtrlar yonidagi bo'sh joyda */}
+                <AusAiSearch className="min-w-[280px] flex-1" onResult={applyAi} canClear={anyFilter} onClear={() => applyAi({ query: {}, poi: [] })} />
             </div>
-            {(aiReply || aiErr) && (
-                <p className="px-1 text-[12px]" style={{ color: aiErr ? AUS.danger : AUS.ink2 }}>{aiErr || aiReply}</p>
-            )}
         </div>
     );
 
     // ── Tanlangan/hover karta ──
     const card = active && (
         <div className="relative rounded-xl p-3 shadow-2xl" style={{ background: AUS.paper, border: `1px solid ${AUS.borderStrong}` }}>
-            <button onClick={() => setActive(null)} aria-label="Yopish" className="absolute right-2 top-2 rounded-md p-1 hover:bg-white/[0.06]" style={{ color: AUS.muted }}><X size={15} /></button>
+            <button onClick={() => setActive(null)} aria-label={tr("Yopish")} className="absolute right-2 top-2 rounded-md p-1 hover:bg-[var(--aus-hover)]" style={{ color: AUS.muted }}><X size={15} /></button>
             {active.kind === "house" ? (
                 <div className="pr-4">
                     <div className="text-[18px] font-semibold tabular-nums" style={{ fontFamily: AUS_FONT_DISPLAY }}>{fmt(active.l.price, active.l.currency)}</div>
                     <div className="mt-0.5 text-[12.5px]" style={{ color: AUS.ink2 }}>
-                        {[active.l.rooms ? `${active.l.rooms} xona` : null, active.l.areaM2 ? `${active.l.areaM2} m²` : null, active.l.floor ? `${active.l.floor}-qavat` : null].filter(Boolean).join(" · ") || active.l.propertyType || "—"}
+                        {[active.l.rooms ? tr("{0} xona", active.l.rooms) : null, areaText(active.l, tr("sotix")), active.l.floor ? tr("{0}-qavat", active.l.floor) : null].filter(Boolean).join(" · ") || active.l.propertyType || "—"}
                     </div>
                     {active.l.district && <div className="truncate text-[12px]" style={{ color: AUS.muted }}>{active.l.district}</div>}
+                    <div className="mt-1"><AusListedDate date={active.l.listedAt} /></div>
                     <Link href={`/aus/uy/${active.l.id}`} target="_blank" rel="noopener noreferrer"
                         className="mt-1.5 inline-flex items-center gap-1 text-[13px] font-medium" style={{ color: AUS.bronzeDark }}>
-                        Ochish <ExternalLink size={13} />
+                        {tr("Ochish")} <ExternalLink size={13} />
                     </Link>
                 </div>
             ) : (
@@ -252,16 +209,16 @@ export default function AusMapView({ initial }: { initial: Record<string, string
                     <div className="flex items-center gap-2">
                         <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: AUS.surface2, color: "#5B8DEF" }}><Users size={16} /></span>
                         <div className="min-w-0">
-                            <div className="truncate text-[15px] font-semibold" style={{ fontFamily: AUS_FONT_DISPLAY }}>{active.b.name || "Mijoz"}</div>
-                            <div className="text-[12px]" style={{ color: AUS.muted }}>{active.b.dealType === "RENT" ? "Ijaraga qidiryapti" : "Sotib olmoqchi"}</div>
+                            <div className="truncate text-[15px] font-semibold" style={{ fontFamily: AUS_FONT_DISPLAY }}>{active.b.name || tr("Mijoz")}</div>
+                            <div className="text-[12px]" style={{ color: AUS.muted }}>{active.b.dealType === "RENT" ? tr("Ijaraga qidiryapti") : tr("Sotib olmoqchi")}</div>
                         </div>
                     </div>
-                    <div className="mt-2 text-[13px] font-medium tabular-nums" style={{ color: AUS.ink }}>{buyerBudget(active.b, fmt)}</div>
+                    <div className="mt-2 text-[13px] font-medium tabular-nums" style={{ color: AUS.ink }}>{buyerBudget(active.b, fmt, tr)}</div>
                     <div className="mt-0.5 text-[12px]" style={{ color: AUS.ink2 }}>
-                        {[active.b.propertyType, active.b.rooms ? `${active.b.rooms} xona` : null, active.b.district].filter(Boolean).join(" · ")}
+                        {[active.b.propertyType ? tr(active.b.propertyType) : null, active.b.rooms ? tr("{0} xona", active.b.rooms) : null, active.b.district].filter(Boolean).join(" · ")}
                     </div>
                     {active.b.phone && (
-                        <div className="mt-1 flex items-center gap-1 text-[12px]" style={{ color: AUS.muted }}><Phone size={12} /> {active.b.phone}</div>
+                        <div className="mt-1"><PhoneCopy phone={active.b.phone} muted /></div>
                     )}
                 </div>
             )}
@@ -269,26 +226,26 @@ export default function AusMapView({ initial }: { initial: Record<string, string
     );
 
     const countLabel = loading
-        ? "Yuklanmoqda…"
+        ? tr("Yuklanmoqda…")
         : placeMode === "mijozlar"
-            ? `${placedBuyers.length} ta mijoz xaritada`
+            ? tr("{0} ta mijoz xaritada", placedBuyers.length)
             : placeMode === "hammasi"
-                ? `${total.toLocaleString("ru-RU")} uy · ${placedBuyers.length} mijoz`
-                : `${total.toLocaleString("ru-RU")} ta e'lon xaritada`;
+                ? tr("{0} uy · {1} mijoz", total.toLocaleString("ru-RU"), placedBuyers.length)
+                : tr("{0} ta e'lon xaritada", total.toLocaleString("ru-RU"));
 
     return (
         <div className="mx-auto max-w-[1180px] px-4 py-5 sm:px-6">
             <div className="flex items-end justify-between gap-3">
                 <div>
                     <h1 className="flex items-center gap-2 text-[22px] font-semibold tracking-tight" style={{ fontFamily: AUS_FONT_DISPLAY }}>
-                        <MapPin size={20} style={{ color: AUS.bronze }} /> Xaritada ko&apos;rish
+                        <MapPin size={20} style={{ color: AUS.bronze }} /> {tr("Xaritada ko'rish")}
                     </h1>
                     <p className="mt-0.5 text-[13px]" style={{ color: AUS.muted }}>{countLabel}</p>
                 </div>
                 <Link href={{ pathname: "/aus", query: Object.fromEntries(params) }}
                     className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium"
                     style={{ background: AUS.surface, border: `1px solid ${AUS.borderStrong}`, color: AUS.ink }}>
-                    <List size={15} /> Ro&apos;yxat
+                    <List size={15} /> {tr("Ro'yxat")}
                 </Link>
             </div>
 
@@ -306,8 +263,8 @@ export default function AusMapView({ initial }: { initial: Record<string, string
             </div>
 
             <p className="mt-3 text-[12px]" style={{ color: AUS.muted }}>
-                <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#C9A15E" }} /> e&apos;lon ·{" "}
-                <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#5B8DEF" }} /> mijoz · raqamli doira — klaster (bosib yaqinlashtiring)
+                <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#C9A15E" }} /> {tr("e'lon ·")}{" "}
+                <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: "#5B8DEF" }} /> {tr("mijoz · raqamli doira — klaster (bosib yaqinlashtiring)")}
             </p>
         </div>
     );

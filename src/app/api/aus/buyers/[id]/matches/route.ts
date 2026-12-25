@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAusAuth } from "@/lib/aus-session";
 import { scoreMatch } from "@/lib/realtor-match";
-import type { AusListingDTO } from "@/lib/aus-listings";
+import { NEWEST_FIRST, toListingDTO } from "@/lib/aus-listings";
+import { hideTrashed, savedKeysOf } from "@/lib/aus-trash-data";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
     const auth = await requireAusAuth();
@@ -13,7 +14,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const buyer = await prisma.realtorBuyer.findUnique({ where: { id } });
     if (!buyer) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-    const listings = await prisma.realtorListing.findMany({ orderBy: { importedAt: "desc" }, take: 1500 });
+    const where = await hideTrashed();
+    const [listings, saved] = await Promise.all([
+        prisma.realtorListing.findMany({ where, orderBy: NEWEST_FIRST, take: 1500 }),
+        savedKeysOf(auth.uid),
+    ]);
     const scored: { l: (typeof listings)[number]; reasons: string[]; score: number; rank: number }[] = [];
     for (const l of listings) {
         const r = scoreMatch(l, buyer);
@@ -31,13 +36,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const leadMap = new Map(leads.map((x) => [x.listingId, x.status]));
 
     const items = top.map(({ l, reasons, score }) => {
-        const dto: AusListingDTO = {
-            id: l.id, dealType: l.dealType, propertyType: l.propertyType, price: l.price, prevPrice: l.prevPrice,
-            currency: l.currency, rooms: l.rooms, areaM2: l.areaM2, floor: l.floor, district: l.district,
-            addressText: l.addressText, lat: l.lat, lng: l.lng, condition: l.condition, description: l.description,
-            sellerName: l.sellerName, phone: l.phone, photos: l.photos, importedAt: l.importedAt.toISOString(),
-        };
-        return { listing: dto, reasons, score, leadStatus: leadMap.get(l.id) ?? null };
+        return { listing: toListingDTO(l, saved), reasons, score, leadStatus: leadMap.get(l.id) ?? null };
     });
 
     return NextResponse.json({

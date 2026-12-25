@@ -2,6 +2,7 @@
 // CSV yuklash (sotuv/xaridor snapshot) + /report + /stats + erkin savol (AI).
 // Setup: setWebhook(url=.../api/realtor/bot, secret_token=REALTOR_BOT_WEBHOOK_SECRET).
 
+import { hideTrashed } from "@/lib/aus-trash-data";
 import { NextResponse, after } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -95,7 +96,7 @@ async function handle(msg: TgMsg, chatId: number, role: Role = "realtor") {
                 await enrichMany(prelimCandidates(recent, bs), 40);
             } catch { /* detal bo'lmasa ham hisobot yuboriladi */ }
             const [listings, buyers] = await Promise.all([
-                prisma.realtorListing.findMany({ take: 2000 }),
+                prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 }),
                 prisma.realtorBuyer.findMany({ take: 2000 }),
             ]);
             const matches = findMatches(listings, buyers, 200);
@@ -145,7 +146,7 @@ async function handle(msg: TgMsg, chatId: number, role: Role = "realtor") {
             await enrichMany(prelimCandidates(recent, bs), 40);
         } catch { /* detal bo'lmasa ham ko'rsatamiz */ }
         const [listings, buyers] = await Promise.all([
-            prisma.realtorListing.findMany({ take: 2000 }),
+            prisma.realtorListing.findMany({ where: await hideTrashed(), take: 2000 }),
             prisma.realtorBuyer.findMany({ take: 2000 }),
         ]);
         const matches = findMatches(listings, buyers, 200);
@@ -219,7 +220,7 @@ async function aiAnswer(chatId: number, question: string, lang: Lang) {
     if (!aiAvailable()) { await sendMessage(chatId, t(lang, "ai.route.off")); return; }
     const [listings, buyers] = await Promise.all([
         prisma.realtorListing.findMany({
-            take: 120, orderBy: { listedAt: "desc" },
+            where: await hideTrashed(), take: 120, orderBy: { listedAt: { sort: "desc", nulls: "last" } },
             select: { propertyType: true, price: true, prevPrice: true, currency: true, rooms: true, areaM2: true, floor: true, district: true, dealType: true, phone: true },
         }),
         prisma.realtorBuyer.findMany({

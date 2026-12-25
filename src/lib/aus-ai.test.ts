@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeAiFilters } from "./aus-ai";
+import { normalizeAiFilters, ausAiSystem, parseVoiceJson } from "./aus-ai";
 
 const DISTRICTS = ["Chilonzor", "Yunusobod", "Mirzo Ulug'bek", "Sergeli"];
 
@@ -49,5 +49,25 @@ describe("normalizeAiFilters", () => {
         expect(normalizeAiFilters({ floor: 3 }, DISTRICTS).query.floor).toBe("3");
         expect(normalizeAiFilters({ floor: "4" }, DISTRICTS).query.floor).toBe("4");
         expect(normalizeAiFilters({ floor: 0 }, DISTRICTS).query.floor).toBeUndefined();
+    });
+});
+
+describe("ausAiSystem", () => {
+    it("asks for the reply in the interface language", () => {
+        expect(ausAiSystem(DISTRICTS)).toContain("o'zbekcha jumla");
+        expect(ausAiSystem(DISTRICTS, "ru")).toContain("ruscha jumla");
+        expect(ausAiSystem(DISTRICTS, "en")).toContain("inglizcha jumla");
+    });
+    it("asks for a transcript only for voice", () => {
+        expect(ausAiSystem(DISTRICTS)).not.toContain('"heard"');
+        expect(ausAiSystem(DISTRICTS, "uz", true)).toContain('"heard"');
+    });
+});
+
+describe("parseVoiceJson", () => {
+    it("reads json with or without a code fence", () => {
+        expect(parseVoiceJson('```json\n{"heard":"salom","rooms":[2]}\n```')).toEqual({ heard: "salom", rooms: [2] });
+        expect(parseVoiceJson("nimadir")).toBeNull();
+        expect(parseVoiceJson("[1]")).toBeNull();
     });
 });

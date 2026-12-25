@@ -1,29 +1,34 @@
 // AUS Realtor ichki web — premium "Estate desk" dizayn tokenlari (founder qarori: alohida brend).
 // Konsepsiya: to'q zumrad (evergreen) ground + mis/oltin (brass) YAGONA accent — accent logoning
-// o'zidan olingan (aus-logo.png mis-oltin gradient). AUS modul shelli DOIMO o'z qorong'u
-// palitrasida ishlaydi (saytning light/dark temasiga bog'liq EMAS): tokenlar inline `style` bilan
-// qo'llanadi, Tailwind `dark:` variantiga tayanmaydi — shuning uchun @custom-variant ham shart emas.
+// o'zidan olingan (aus-logo.png mis-oltin gradient). Qiymatlar globals.css'dagi `--aus-*`
+// o'zgaruvchilarda: standart to'q, `.aus-scope[data-aus-theme="light"]` yorug' (Sozlamalar → Rejim).
+// Saytning umumiy light/dark temasiga bog'liq EMAS. ⚠️ Tokenga hex qo'shib yozmang (`${AUS.sale}1a` ishlamaydi) —
+// `saleSoft` kabi tayyor token yoki color-mix ishlating. CSS o'zgaruvchini tushunmaydigan joyga (Google Maps) hex bering.
 export const AUS = {
-    paper: "#0E1613",         // ilova foni — to'q zumrad-qora
-    surface: "#16211C",       // karta / panel
-    surface2: "#1E2B24",      // input / ikkilamchi yuza
-    elevated: "#2A382F",      // hover / ko'tarilgan yuza (faol segment)
-    ink: "#EEF3EF",           // asosiy matn (iliq oq)
-    ink2: "#B6C3BB",          // ikkilamchi matn
-    muted: "#7F8E85",         // xira matn
-    bronze: "#C9A15E",        // YAGONA accent — mis/oltin (brass), logodan
-    bronzeDark: "#E6CA8E",    // accent matn — qorong'u yuzada yorqin shampan
-    bronzeSoft: "rgba(201,161,94,0.14)", // accent yumshoq fon (faol pill / badge)
-    onBronze: "#13211B",      // brass tugma USTidagi to'q matn (yuqori kontrast)
-    border: "rgba(223,236,230,0.10)",     // hairline chegara
-    borderStrong: "rgba(223,236,230,0.20)",
-    borderBrass: "rgba(201,161,94,0.34)", // accent kontur
-    sale: "#3CB37E",          // sotuv (zumrad)
-    rent: "#6FA8CE",          // ijara (po'lat ko'k)
-    ok: "#3CB37E",
-    warn: "#D9A441",
-    danger: "#E8795B",
-    dangerSoft: "rgba(232,121,91,0.14)",
+    paper: "var(--aus-paper)",         // ilova foni — to'q zumrad-qora
+    surface: "var(--aus-surface)",       // karta / panel
+    surface2: "var(--aus-surface2)",      // input / ikkilamchi yuza
+    elevated: "var(--aus-elevated)",      // hover / ko'tarilgan yuza (faol segment)
+    ink: "var(--aus-ink)",           // asosiy matn (iliq oq)
+    ink2: "var(--aus-ink2)",          // ikkilamchi matn
+    muted: "var(--aus-muted)",         // xira matn
+    bronze: "var(--aus-bronze)",        // YAGONA accent — mis/oltin (brass), logodan
+    bronzeDark: "var(--aus-bronze-dark)",    // accent matn — qorong'u yuzada yorqin shampan
+    bronzeSoft: "var(--aus-bronze-soft)", // accent yumshoq fon (faol pill / badge)
+    onBronze: "var(--aus-on-bronze)",      // brass tugma USTidagi to'q matn (yuqori kontrast)
+    border: "var(--aus-border)",     // hairline chegara
+    borderStrong: "var(--aus-border-strong)",
+    borderBrass: "var(--aus-border-brass)", // accent kontur
+    sale: "var(--aus-sale)",          // sotuv (zumrad)
+    rent: "var(--aus-rent)",          // ijara (po'lat ko'k)
+    ok: "var(--aus-ok)",
+    warn: "var(--aus-warn)",
+    danger: "var(--aus-danger)",
+    dangerSoft: "var(--aus-danger-soft)",
+    saleSoft: "var(--aus-sale-soft)",
+    rentSoft: "var(--aus-rent-soft)",
+    warnSoft: "var(--aus-warn-soft)",
+    hover: "var(--aus-hover)",
 } as const;
 
 // Shriftlar <link> bilan yuklanadi (next/font deploy gotcha'dan qochish uchun).

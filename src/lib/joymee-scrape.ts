@@ -27,6 +27,7 @@ export interface JoymeeDetail {
     description?: string | null;
     address_line?: string | null;
     phone_number?: string | null;
+    ads_at?: string | null; // e'lon chiqqan (yoki yangilangan) sana
     location?: { latitude?: number | null; longitude?: number | null } | null;
     district?: { id?: number; name?: string | null } | null;
     region?: { id?: number; name?: string | null } | null;
@@ -61,6 +62,7 @@ export const JOYMEE_CSV_HEADER = [
     "telefon",
     "kim",
     "rasmlar",
+    "sana",
 ] as const;
 
 export type JoymeeCsvKey = (typeof JOYMEE_CSV_HEADER)[number];
@@ -126,6 +128,7 @@ export function joymeeToRow(d: JoymeeDetail): JoymeeRow {
         telefon: str(d.phone_number),
         kim: str(d.seller?.agency?.name),
         rasmlar: photoUrls(d.media),
+        sana: str(d.ads_at),
     };
 }
 

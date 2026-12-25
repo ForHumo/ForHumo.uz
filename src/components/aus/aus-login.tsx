@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useAusT } from "@/components/aus/use-aus-t";
 import type { FormEvent } from "react";
 import { useSearchParams, useParams } from "next/navigation";
 import { signIn } from "next-auth/react";
@@ -8,6 +9,7 @@ import { Eye, EyeOff, ArrowRight, ShieldCheck, Loader2, UserRound, KeyRound, Che
 import { AUS, AUS_FONTS_HREF, AUS_FONT_DISPLAY, AUS_FONT_BODY, AUS_LOGO_SRC } from "@/lib/aus-theme";
 
 export default function AusLogin() {
+    const tr = useAusT();
     const params = useParams();
     const locale = (params?.locale as string) || "uz";
     const search = useSearchParams();
@@ -36,10 +38,10 @@ export default function AusLogin() {
             }
             const j = (await r.json().catch(() => ({}))) as { error?: string };
             setErr(j.error === "too_many"
-                ? "Juda ko'p urinish. Birozdan keyin qayta urining."
-                : "Login yoki parol noto'g'ri.");
+                ? tr("Juda ko'p urinish. Birozdan keyin qayta urining.")
+                : tr("Login yoki parol noto'g'ri."));
         } catch {
-            setErr("Ulanishda xato. Qayta urining.");
+            setErr(tr("Ulanishda xato. Qayta urining."));
         } finally {
             setLoading(false);
         }
@@ -62,31 +64,31 @@ export default function AusLogin() {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={AUS_LOGO_SRC} alt="AUS" width={64} height={64} style={{ objectFit: "contain" }} />
                         <h1 className="mt-3 text-[22px] font-semibold tracking-tight" style={{ fontFamily: AUS_FONT_DISPLAY }}>AUS Realtor</h1>
-                        <p className="mt-1 text-[13px]" style={{ color: AUS.muted }}>Ichki ish tizimi — faqat AUS jamoasi uchun</p>
+                        <p className="mt-1 text-[13px]" style={{ color: AUS.muted }}>{tr("Ichki ish tizimi — faqat AUS jamoasi uchun")}</p>
                     </div>
 
                     {/* stepper */}
                     <div className="mt-6 flex items-center gap-2">
-                        <StepChip n={1} active={stepNum === 1} done={stepNum > 1} label="Login va parol" />
+                        <StepChip n={1} active={stepNum === 1} done={stepNum > 1} label={tr("Login va parol")} />
                         <div className="h-px flex-1" style={{ background: AUS.border }} />
                         <StepChip n={2} active={stepNum === 2} done={false} label="Humo ID" />
                     </div>
 
                     {step === "login" ? (
                         <form onSubmit={submit} className="mt-6 flex flex-col gap-3">
-                            <Field icon={<UserRound size={16} />} label="Login">
+                            <Field icon={<UserRound size={16} />} label={tr("Login")}>
                                 <input
                                     value={username}
                                     onChange={(e) => setUsername(e.target.value)}
                                     autoComplete="username"
                                     autoFocus
-                                    placeholder="masalan: a.rustamov"
+                                    placeholder={tr("masalan: a.rustamov")}
                                     className="w-full bg-transparent outline-none text-[15px]"
                                     style={{ color: AUS.ink }}
                                 />
                             </Field>
-                            <Field icon={<KeyRound size={16} />} label="Parol" trailing={
-                                <button type="button" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? "Yashirish" : "Ko'rsatish"}
+                            <Field icon={<KeyRound size={16} />} label={tr("Parol")} trailing={
+                                <button type="button" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? tr("Yashirish") : tr("Ko'rsatish")}
                                     className="shrink-0 p-1" style={{ color: AUS.muted }}>
                                     {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
                                 </button>
@@ -103,7 +105,7 @@ export default function AusLogin() {
                             </Field>
 
                             {err && (
-                                <div className="rounded-lg px-3 py-2 text-[13px]" style={{ background: AUS.dangerSoft, color: AUS.danger, border: `1px solid ${AUS.danger}33` }}>
+                                <div className="rounded-lg px-3 py-2 text-[13px]" style={{ background: AUS.dangerSoft, color: AUS.danger, border: `1px solid color-mix(in srgb, ${AUS.danger} 25%, transparent)` }}>
                                     {err}
                                 </div>
                             )}
@@ -111,26 +113,25 @@ export default function AusLogin() {
                             <button type="submit" disabled={loading || !username || !password}
                                 className="mt-1 flex items-center justify-center gap-2 rounded-xl py-3 text-[15px] font-semibold transition disabled:opacity-60"
                                 style={{ background: AUS.bronze, color: AUS.onBronze }}>
-                                {loading ? <Loader2 size={17} className="animate-spin" /> : <>Davom etish <ArrowRight size={17} /></>}
+                                {loading ? <Loader2 size={17} className="animate-spin" /> : <>{tr("Davom etish")} <ArrowRight size={17} /></>}
                             </button>
 
                             <p className="mt-1 text-[12px] leading-relaxed" style={{ color: AUS.muted }}>
-                                Login va parolni administrator beradi. O&apos;zingiz ro&apos;yxatdan o&apos;tolmaysiz.
+                                {tr("Login va parolni administrator beradi. O'zingiz ro'yxatdan o'tolmaysiz.")}
                             </p>
                         </form>
                     ) : (
                         <div className="mt-6 flex flex-col gap-3">
                             <p className="text-[14px] leading-relaxed" style={{ color: AUS.ink2 }}>
-                                Ikkinchi qavat: hisobingizga bog&apos;langan <b>Humo ID</b> bilan For Humo&apos;ga kiring.
-                                Boshqa Humo ID bilan kirsangiz tizim ochilmaydi.
+                                {tr("Ikkinchi qavat: hisobingizga bog'langan")} <b>Humo ID</b> {tr("bilan For Humo'ga kiring. Boshqa Humo ID bilan kirsangiz tizim ochilmaydi.")}
                             </p>
                             <button onClick={() => signIn("google", { callbackUrl: `/${locale}/aus` })}
                                 className="flex items-center justify-center gap-2 rounded-xl py-3 text-[15px] font-semibold transition hover:brightness-110"
                                 style={{ background: AUS.bronze, color: AUS.onBronze }}>
-                                For Humo&apos;ga Google bilan kirish <ArrowRight size={17} />
+                                {tr("For Humo'ga Google bilan kirish")} <ArrowRight size={17} />
                             </button>
                             <button onClick={() => setStep("login")} className="text-[13px] underline-offset-2 hover:underline" style={{ color: AUS.muted }}>
-                                Login/parolni qayta kiritish
+                                {tr("Login/parolni qayta kiritish")}
                             </button>
                         </div>
                     )}
@@ -139,7 +140,7 @@ export default function AusLogin() {
                     <div className="mt-6 flex items-start gap-2 rounded-lg p-3" style={{ background: AUS.surface2, border: `1px solid ${AUS.border}` }}>
                         <ShieldCheck size={16} style={{ color: AUS.bronze, marginTop: 1 }} />
                         <p className="text-[12px] leading-relaxed" style={{ color: AUS.muted }}>
-                            Ikki qavatli himoya: avval login va parol, so&apos;ng Humo ID tasdig&apos;i.
+                            {tr("Ikki qavatli himoya: avval login va parol, so'ng Humo ID tasdig'i.")}
                         </p>
                     </div>
                 </div>

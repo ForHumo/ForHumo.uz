@@ -407,6 +407,8 @@ html:not(.dark) .es-bg textarea::placeholder { color: var(--es-faint) !important
 
 /* AUS Realtor — AUS uslubidagi scrollbar (brauzer standart "palochka" o'rniga).
    Shell va uning ichidagi barcha scroll yuzalariga (dropdown, ro'yxat) qo'llanadi. */
+.aus-scope { color-scheme: dark; }
+.aus-scope[data-aus-theme="light"] { color-scheme: light; }
 .aus-scope { scrollbar-width: thin; scrollbar-color: rgba(201,161,94,0.40) transparent; }
 .aus-scope ::-webkit-scrollbar, .aus-scope::-webkit-scrollbar { width: 9px; height: 9px; }
 .aus-scope ::-webkit-scrollbar-track, .aus-scope::-webkit-scrollbar-track { background: transparent; }
@@ -417,3 +419,73 @@ html:not(.dark) .es-bg textarea::placeholder { color: var(--es-faint) !important
   background: rgba(201,161,94,0.60); background-clip: padding-box;
 }
 .aus-scope ::-webkit-scrollbar-corner, .aus-scope::-webkit-scrollbar-corner { background: transparent; }
+
+/* AUS Realtor palitrasi — lib/aus-theme.ts shu o'zgaruvchilarni ishlatadi. Standart: to'q. */
+:root { --aus-paper: #0E1613; --aus-surface: #16211C; --aus-surface2: #1E2B24; --aus-elevated: #2A382F; --aus-ink: #EEF3EF; --aus-ink2: #B6C3BB; --aus-muted: #7F8E85; --aus-bronze: #C9A15E; --aus-bronze-dark: #E6CA8E; --aus-bronze-soft: rgba(201,161,94,0.14); --aus-on-bronze: #13211B; --aus-border: rgba(223,236,230,0.10); --aus-border-strong: rgba(223,236,230,0.20); --aus-border-brass: rgba(201,161,94,0.34); --aus-sale: #3CB37E; --aus-rent: #6FA8CE; --aus-ok: #3CB37E; --aus-warn: #D9A441; --aus-danger: #E8795B; --aus-danger-soft: rgba(232,121,91,0.14); --aus-sale-soft: rgba(60,179,126,0.14); --aus-rent-soft: rgba(111,168,206,0.14); --aus-warn-soft: rgba(217,164,65,0.16); --aus-hover: rgba(255,255,255,0.05); }
+.aus-scope[data-aus-theme="light"] { --aus-paper: #F3F1EA; --aus-surface: #FFFFFF; --aus-surface2: #EFF1EC; --aus-elevated: #FFFFFF; --aus-ink: #14211B; --aus-ink2: #3F4F47; --aus-muted: #64736B; --aus-bronze: #C4994E; --aus-bronze-dark: #7A571A; --aus-bronze-soft: rgba(176,130,50,0.15); --aus-on-bronze: #13211B; --aus-border: rgba(20,33,27,0.12); --aus-border-strong: rgba(20,33,27,0.22); --aus-border-brass: rgba(150,108,36,0.42); --aus-sale: #1B7A50; --aus-rent: #2A6C98; --aus-ok: #1B7A50; --aus-warn: #8F6410; --aus-danger: #B8452A; --aus-danger-soft: rgba(184,69,42,0.10); --aus-sale-soft: rgba(27,122,80,0.11); --aus-rent-soft: rgba(42,108,152,0.11); --aus-warn-soft: rgba(143,100,16,0.12); --aus-hover: rgba(20,33,27,0.05); }
+/* Oq logolar yorug' rejimda ko'rinishi uchun */
+.aus-scope[data-aus-theme="light"] img[src="/aus/telegram.png"],
+.aus-scope[data-aus-theme="light"] img[src="/aus/humo-ai-white.png"] { filter: brightness(0) opacity(0.78); }
+
+/* AUS — metall wordmark (logodagi mis/oltin tuslari, yorug'lik chizig'i sirpanib o'tadi) */
+.aus-metal {
+  background: linear-gradient(100deg, #8C6230 0%, #C9A15E 18%, #F6E3B4 32%, #B98743 46%, #E6CA8E 60%, #FFF3D2 68%, #A87637 82%, #D9B777 100%);
+  background-size: 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: aus-metal 7s ease-in-out infinite;
+}
+.aus-scope[data-aus-theme="light"] .aus-metal {
+  background-image: linear-gradient(100deg, #5E3F17 0%, #96691F 18%, #C99A45 32%, #7A5320 46%, #A97A30 60%, #D8AC5A 68%, #6B4719 82%, #93682A 100%);
+}
+@keyframes aus-metal { 0%, 12% { background-position: 100% 0; } 88%, 100% { background-position: 0% 0; } }
+
+/* AUS — harakat. Tugash holati "none": aks holda ichidagi fixed oynalar sahifaga emas, shu blokka bog'lanib qoladi. */
+@keyframes aus-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes aus-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes aus-pop { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes aus-shimmer { from { background-position: 180% 0; } to { background-position: -80% 0; } }
+@keyframes aus-pulse-ring { 0% { box-shadow: 0 0 0 0 rgba(232,121,91,0.55); } 100% { box-shadow: 0 0 0 12px rgba(232,121,91,0); } }
+@keyframes aus-mark { 0% { transform: scale(0.6); } 55% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.aus-page { animation: aus-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.aus-rise { animation: aus-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+.aus-overlay { animation: aus-fade 0.2s ease-out backwards; backdrop-filter: blur(5px); }
+.aus-pop { animation: aus-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.aus-rec { animation: aus-pulse-ring 1.2s ease-out infinite; }
+.aus-mark { animation: aus-mark 0.35s ease-out; }
+.aus-skeleton {
+  background: linear-gradient(100deg, var(--aus-surface2) 30%, var(--aus-border-strong) 50%, var(--aus-surface2) 70%);
+  background-size: 220% 100%; animation: aus-shimmer 1.5s linear infinite;
+}
+.aus-card { transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s, border-color 0.35s; }
+.aus-card:hover { transform: translateY(-4px); border-color: var(--aus-border-brass) !important; box-shadow: 0 22px 44px -26px rgba(0,0,0,0.75), 0 0 0 1px var(--aus-bronze-soft); }
+.aus-card .aus-photo { transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
+.aus-card:hover .aus-photo { transform: scale(1.055); }
+/* Mis tugmalar ustidan sirpanadigan yorug'lik */
+.aus-sheen { position: relative; overflow: hidden; }
+.aus-sheen::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; transform: translateX(-120%);
+  background: linear-gradient(100deg, transparent 35%, rgba(255,255,255,0.42) 50%, transparent 65%);
+}
+.aus-sheen:not(:disabled):hover::after { transform: translateX(120%); transition: transform 0.75s ease; }
+.aus-scope button { transition-property: color, background-color, border-color, box-shadow, transform, opacity, filter; transition-duration: 0.18s; }
+.aus-scope button:not(:disabled):active { transform: scale(0.97); }
+.aus-scope :is(a, button, input, textarea):focus-visible { outline: 2px solid var(--aus-bronze); outline-offset: 2px; }
+
+/* Yon panel: yig'ilganda faqat yozuvlar yashirinadi, ikonkalar joyida qoladi */
+.aus-rail { width: 248px; transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+.aus-rail[data-mini="1"] { width: 72px; }
+.aus-rail-text { white-space: nowrap; overflow: hidden; transition: opacity 0.2s ease; }
+.aus-rail[data-mini="1"] .aus-rail-text { opacity: 0; visibility: hidden; width: 0; }
+
+/* Chiqish: hoverda qizaradi, strelka eshikdan siljib chiqadi */
+.aus-logout { color: var(--aus-ink2); }
+.aus-logout:hover, .aus-logout:focus-visible { color: #F0563F; background: rgba(240,86,63,0.13); }
+.aus-scope[data-aus-theme="light"] .aus-logout:hover { color: #C4301B; }
+.aus-logout svg path, .aus-logout svg polyline, .aus-logout svg line { transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.aus-logout:hover .aus-exit-arrow { transform: translateX(3.5px); }
+.aus-logout:hover .aus-exit-door { transform: scaleX(0.82); transform-origin: left center; }
+
+.aus-scope[data-aus-motion="off"] *, .aus-scope[data-aus-motion="off"] *::after { animation: none !important; transition: none !important; }
+.aus-scope[data-aus-motion="off"] .animate-spin { animation: spin 1s linear infinite !important; }
+@media (prefers-reduced-motion: reduce) {
+  .aus-scope *:not(.animate-spin), .aus-scope *::after { animation: none !important; transition: none !important; }
+}

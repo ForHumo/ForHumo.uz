@@ -15,7 +15,7 @@ const HEADER = ["Ism", "Login", "Rol", "Yuborishlar", "Qo'ng'iroqlar", "Sotuvlar
 
 type Delimiter = "," | ";";
 
-function csvCell(v: string | number, sep: Delimiter): string {
+export function csvCell(v: string | number, sep: Delimiter): string {
   // Matn = + - @ bilan boshlansa Excel uni formula deb bajaradi — oldiga ' qo'yiladi.
   const safe = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);
   // ";" ajratkichli Excel (ru/uz) kasrni vergul bilan kutadi — "12.5" ni sana deb o'qib yuboradi.

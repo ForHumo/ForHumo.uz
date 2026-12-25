@@ -1,6 +1,7 @@
 // AUS Realtor — uylar ro'yxati filtri (sof, test qilinadigan). Prisma'ni faqat TIP sifatida import qiladi.
 import type { Prisma } from "@prisma/client";
 import { districtTokens } from "./aus-geo";
+import { listingKey } from "./aus-trash";
 
 /** Klient uchun e'lon DTO (JSON ustida — sana string). */
 export interface AusListingDTO {
@@ -22,7 +23,33 @@ export interface AusListingDTO {
     sellerName: string | null;
     phone: string | null;
     photos: string[];
-    importedAt: string;
+    listedAt: string | null; // e'lon chiqqan sana (manbadan); noma'lum bo'lsa null
+    saved: boolean;          // shu xodimning Saqlanganlarida bormi
+}
+
+/** DTO uchun kerakli ustunlar (link/sourceId — faqat saqlangan/chiqitdon kaliti uchun, klientga ketmaydi). */
+export const LISTING_SELECT = {
+    id: true, dealType: true, propertyType: true, price: true, prevPrice: true,
+    currency: true, rooms: true, areaM2: true, floor: true, district: true,
+    addressText: true, lat: true, lng: true, condition: true, description: true,
+    sellerName: true, phone: true, photos: true, listedAt: true, link: true, sourceId: true,
+} as const;
+
+/** Eng yangi e'lon birinchi; sanasi yo'qlar oxirida; id — sahifalash barqaror bo'lishi uchun. */
+export const NEWEST_FIRST: Prisma.RealtorListingOrderByWithRelationInput[] = [
+    { listedAt: { sort: "desc", nulls: "last" } }, { importedAt: "desc" }, { id: "asc" },
+];
+
+type ListingRow = Omit<AusListingDTO, "listedAt" | "saved"> & { listedAt: Date | null; link: string | null; sourceId: string | null };
+
+export function toListingDTO(l: ListingRow, savedKeys: Set<string>): AusListingDTO {
+    return {
+        id: l.id, dealType: l.dealType, propertyType: l.propertyType, price: l.price, prevPrice: l.prevPrice,
+        currency: l.currency, rooms: l.rooms, areaM2: l.areaM2, floor: l.floor, district: l.district,
+        addressText: l.addressText, lat: l.lat, lng: l.lng, condition: l.condition, description: l.description,
+        sellerName: l.sellerName, phone: l.phone, photos: l.photos,
+        listedAt: l.listedAt?.toISOString() ?? null, saved: savedKeys.has(listingKey(l)),
+    };
 }
 
 /** Xarita uchun yengil nuqta (koordinatali e'lonlar; faqat pin + tezkor karta maydonlari). */
@@ -38,6 +65,8 @@ export interface AusMapPoint {
     areaM2: number | null;
     floor: string | null;
     district: string | null;
+    listedAt: string | null;
+    landSotix?: number | null; // tavsifdagi yer sotixi (tavsifning o'zi xaritaga yuborilmaydi)
 }
 
 /** Rieltor narxini ko'rsatish: y.e → "$62 000", so'm → "5 000 000 so'm", null → kelishiladi. */

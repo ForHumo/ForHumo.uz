@@ -3,6 +3,7 @@
 // AUS Realtor — "Hisobot": davrli bellashuv, shaffoflik diagrammalari, ishchi kartasi, AI tahlil (hammaga ochiq)
 // + umumiy statistika. Sotuv kiritish faqat adminda (leaderboard API isAdmin qaytaradi).
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAusT } from "@/components/aus/use-aus-t";
 import { BarChart3, Loader2, Building2, Users, Handshake, TrendingUp, Trophy, Plus, Download } from "lucide-react";
 import { AUS, AUS_FONT_DISPLAY } from "@/lib/aus-theme";
 import { AusSelect, type AusOpt } from "@/components/aus/aus-ui";
@@ -40,7 +41,7 @@ const PERIOD_OPTS: AusOpt[] = [
     { value: "custom", label: "Ixtiyoriy" },
 ];
 
-const DATE_STYLE = { background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink, colorScheme: "dark" } as const;
+const DATE_STYLE = { background: AUS.surface, border: `1px solid ${AUS.border}`, color: AUS.ink } as const;
 const POLL_MS = 45_000; // "Bugun" jonli yangilanadi (Vercel Hobby cron faqat kunlik)
 
 function daysAgo(n: number) {
@@ -59,6 +60,7 @@ function Kpi({ icon, label, value, color }: { icon: React.ReactNode; label: stri
 }
 
 export default function AusReport() {
+    const tr = useAusT();
     const [data, setData] = useState<Report | null>(null);
     const [loading, setLoading] = useState(true);
 
@@ -66,7 +68,7 @@ export default function AusReport() {
     const [from, setFrom] = useState(() => daysAgo(6));
     const [to, setTo] = useState(() => daysAgo(0));
     const period = preset === "custom" ? `${from}..${to}` : preset;
-    const periodLabel = preset === "custom" ? `${from} — ${to}` : PERIOD_OPTS.find((o) => o.value === preset)?.label ?? "";
+    const periodLabel = preset === "custom" ? `${from} — ${to}` : tr(PERIOD_OPTS.find((o) => o.value === preset)?.label ?? "");
     const [lb, setLb] = useState<Leaderboard | null>(null);
     const [trend, setTrend] = useState<Trend>([]);
     const [openUid, setOpenUid] = useState<string | null>(null);
@@ -126,7 +128,7 @@ export default function AusReport() {
         return <div className="flex items-center justify-center py-28" style={{ color: AUS.muted }}><Loader2 size={24} className="animate-spin" /></div>;
     }
     if (!data) {
-        return <div className="flex flex-col items-center justify-center gap-2 py-28 text-center" style={{ color: AUS.muted }}><BarChart3 size={28} /><p className="text-[14px]">Hisobotni yuklab bo&apos;lmadi.</p></div>;
+        return <div className="flex flex-col items-center justify-center gap-2 py-28 text-center" style={{ color: AUS.muted }}><BarChart3 size={28} /><p className="text-[14px]">{tr("Hisobotni yuklab bo'lmadi.")}</p></div>;
     }
 
     const maxDistrict = Math.max(1, ...data.districts.map((d) => d.count));
@@ -138,15 +140,15 @@ export default function AusReport() {
             <div className="flex items-end justify-between gap-3">
                 <div>
                     <h1 className="flex items-center gap-2 text-[22px] font-semibold tracking-tight" style={{ fontFamily: AUS_FONT_DISPLAY }}>
-                        <BarChart3 size={20} style={{ color: AUS.bronze }} /> Hisobot
+                        <BarChart3 size={20} style={{ color: AUS.bronze }} /> {tr("Hisobot")}
                     </h1>
-                    <p className="mt-0.5 text-[13px]" style={{ color: AUS.muted }}>Xodimlar bo&apos;yicha natijalar va bazadagi umumiy ko&apos;rsatkichlar.</p>
+                    <p className="mt-0.5 text-[13px]" style={{ color: AUS.muted }}>{tr("Xodimlar bo'yicha natijalar va bazadagi umumiy ko'rsatkichlar.")}</p>
                 </div>
                 {lb?.isAdmin && (
                     <button onClick={() => setShowSale(true)}
                         className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium"
                         style={{ background: AUS.bronze, color: AUS.onBronze }}>
-                        <Plus size={15} /> Yangi sotuv
+                        <Plus size={15} /> {tr("Yangi sotuv")}
                     </button>
                 )}
             </div>
@@ -155,19 +157,19 @@ export default function AusReport() {
             <div className="mt-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2 text-[15px] font-semibold">
-                        <Trophy size={17} style={{ color: AUS.bronze }} /> Bellashuv
+                        <Trophy size={17} style={{ color: AUS.bronze }} /> {tr("Bellashuv")}
                         {preset === "today" && (
                             <span className="inline-flex items-center gap-1.5 text-[12px] font-normal" style={{ color: AUS.muted }}>
-                                <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: AUS.ok }} /> Jonli
+                                <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: AUS.ok }} /> {tr("Jonli")}
                             </span>
                         )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         {preset === "custom" && (
                             <>
-                                <input type="date" aria-label="Boshlanish sanasi" value={from} max={to} onChange={(e) => { if (e.target.value) setFrom(e.target.value); }}
+                                <input type="date" aria-label={tr("Boshlanish sanasi")} value={from} max={to} onChange={(e) => { if (e.target.value) setFrom(e.target.value); }}
                                     className="rounded-lg px-2.5 py-2 text-[13px] outline-none" style={DATE_STYLE} />
-                                <input type="date" aria-label="Tugash sanasi" value={to} min={from} onChange={(e) => { if (e.target.value) setTo(e.target.value); }}
+                                <input type="date" aria-label={tr("Tugash sanasi")} value={to} min={from} onChange={(e) => { if (e.target.value) setTo(e.target.value); }}
                                     className="rounded-lg px-2.5 py-2 text-[13px] outline-none" style={DATE_STYLE} />
                             </>
                         )}
@@ -185,7 +187,7 @@ export default function AusReport() {
                     ) : !lb || lb.rows.length === 0 ? (
                         <div className="flex flex-col items-center gap-1 py-12 text-center" style={{ color: AUS.muted }}>
                             <Users size={24} />
-                            <p className="text-[13px]">{lb ? "Hali xodim yo'q." : "Bellashuvni yuklab bo'lmadi."}</p>
+                            <p className="text-[13px]">{lb ? tr("Hali xodim yo'q.") : tr("Bellashuvni yuklab bo'lmadi.")}</p>
                         </div>
                     ) : (
                         lb.rows.map((r, i) => <LeaderboardRow key={r.uid} r={r} first={i === 0} onOpen={() => setOpenUid(r.uid)} />)
@@ -198,25 +200,25 @@ export default function AusReport() {
             {lb?.isAdmin && <PayAdmin refreshKey={payTick} onConfigSaved={refreshPay} />}
 
             <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                <Kpi icon={<Building2 size={13} />} label="Jami e'lonlar" value={data.listings.total} />
-                <Kpi icon={<Building2 size={13} />} label="Sotuv" value={data.listings.sale} color={AUS.sale} />
-                <Kpi icon={<Building2 size={13} />} label="Ijara" value={data.listings.rent} color={AUS.rent} />
-                <Kpi icon={<TrendingUp size={13} />} label="Yangi (7 kun)" value={data.listings.newWeek} color={AUS.bronzeDark} />
-                <Kpi icon={<Users size={13} />} label="Mijozlar" value={data.buyers.total} />
-                <Kpi icon={<Handshake size={13} />} label="Faol bitimlar" value={data.leads.activeDeals} color={AUS.warn} />
-                <Kpi icon={<Handshake size={13} />} label="Yopilgan bitimlar" value={data.leads.closed} color={AUS.sale} />
+                <Kpi icon={<Building2 size={13} />} label={tr("Jami e'lonlar")} value={data.listings.total} />
+                <Kpi icon={<Building2 size={13} />} label={tr("Sotuv")} value={data.listings.sale} color={AUS.sale} />
+                <Kpi icon={<Building2 size={13} />} label={tr("Ijara")} value={data.listings.rent} color={AUS.rent} />
+                <Kpi icon={<TrendingUp size={13} />} label={tr("Yangi (7 kun)")} value={data.listings.newWeek} color={AUS.bronzeDark} />
+                <Kpi icon={<Users size={13} />} label={tr("Mijozlar")} value={data.buyers.total} />
+                <Kpi icon={<Handshake size={13} />} label={tr("Faol bitimlar")} value={data.leads.activeDeals} color={AUS.warn} />
+                <Kpi icon={<Handshake size={13} />} label={tr("Yopilgan bitimlar")} value={data.leads.closed} color={AUS.sale} />
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <Panel title={<>Eng ko&apos;p e&apos;lonli tumanlar</>}>
+                <Panel title={<>{tr("Eng ko'p e'lonli tumanlar")}</>}>
                     <div className="mt-3 flex flex-col gap-2.5">
-                        {data.districts.length === 0 && <div className="text-[13px]" style={{ color: AUS.muted }}>Ma&apos;lumot yo&apos;q.</div>}
+                        {data.districts.length === 0 && <div className="text-[13px]" style={{ color: AUS.muted }}>{tr("Ma'lumot yo'q.")}</div>}
                         {data.districts.map((d) => <HBar key={d.district} label={d.district} value={d.count} max={maxDistrict} color={AUS.bronze} />)}
                     </div>
                 </Panel>
-                <Panel title="Bitim quvuri">
+                <Panel title={tr("Bitim quvuri")}>
                     <div className="mt-3 flex flex-col gap-2.5">
-                        {PIPE.map((p) => <HBar key={p.key} label={p.label} value={data.leads.byStatus[p.key] ?? 0} max={pipeMax} color={p.color} />)}
+                        {PIPE.map((p) => <HBar key={p.key} label={tr(p.label)} value={data.leads.byStatus[p.key] ?? 0} max={pipeMax} color={p.color} />)}
                     </div>
                 </Panel>
             </div>

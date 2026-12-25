@@ -25,6 +25,7 @@ const SAMPLE: JoymeeDetail = {
     pricing: { currency: 2, price: "120000.00", currency_display: "y.e" },
     seller: { first_name: "Тимур", last_name: "TOPDOM", username: "topdom", agency: null },
     detail: { area_m2: "66.00", repair: 4, room_quantity: 2, floor_number: 10, floors_count: 16 },
+    ads_at: "2026-12-11T14:19:38.514776+05:00",
     media: [
         { file: { url: "https://cdn.joymeemedia.uz/a/1.jpg" } },
         { file: { url: "https://cdn.joymeemedia.uz/a/2.jpg" } },
@@ -139,5 +140,13 @@ describe("toCsv + parseCsv round-trip (ingest compatibility)", () => {
         rows[0].forEach((name, i) => { h[name.trim().toLowerCase()] = i; });
         const desc = rows[1][h["tavsif"]];
         expect(desc).toBe('Tavsif, "qo\'shtirnoq" bilan\nva yangi qator');
+    });
+});
+
+describe("e'lon sanasi", () => {
+    it("carries ads_at into the CSV so an import keeps the publish date", () => {
+        expect(joymeeToRow(SAMPLE).sana).toBe("2026-12-11T14:19:38.514776+05:00");
+        expect(JOYMEE_CSV_HEADER).toContain("sana");
+        expect(joymeeToRow({ ...SAMPLE, ads_at: null }).sana).toBe("");
     });
 });

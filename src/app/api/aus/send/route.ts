@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAusAuth } from "@/lib/aus-session";
 import { buildSendPlan, eligibleRecipients, parseRecipientKey, type PlanListing, type SendFields } from "@/lib/aus-send";
 import { sendListingSelection } from "@/lib/realtor-bot";
+import { listingKey } from "@/lib/aus-trash";
 import { logActivity } from "@/lib/aus-activity";
 
 export async function POST(req: NextRequest) {
@@ -33,6 +34,9 @@ export async function POST(req: NextRequest) {
 
     const listing = await prisma.realtorListing.findUnique({ where: { id: listingId } });
     if (!listing) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    if (await prisma.ausTrash.findUnique({ where: { key: listingKey(listing) }, select: { id: true } })) {
+        return NextResponse.json({ error: "trashed" }, { status: 409 });
+    }
 
     const [agents, buyers, self] = await Promise.all([
         prisma.realtorAgent.findMany({ where: { active: true }, select: { id: true, name: true, telegramId: true } }),

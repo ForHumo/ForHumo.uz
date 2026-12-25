@@ -40,6 +40,10 @@ function intOrNull(s?: string): number | null {
     const n = num(s);
     return n != null ? Math.round(n) : null;
 }
+function dateOrNull(s?: string): Date | null {
+    const d = s ? new Date(s) : null;
+    return d && !Number.isNaN(d.getTime()) ? d : null;
+}
 function photos(s?: string): string[] {
     if (!s) return [];
     return s.split(/[,;\s]+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u)).slice(0, 10);
@@ -74,9 +78,10 @@ const data = body.map((r) => ({
     phone: get(r, "telefon") || null,
     postedBy: get(r, "kim") || null,
     photos: photos(get(r, "rasmlar")),
+    listedAt: dateOrNull(get(r, "sana")),
 }));
 
-const CHUNK = 2000; // 2000 × 17 ustun < Postgres 65535 bind-param chegarasi
+const CHUNK = 2000; // 2000 × 18 ustun < Postgres 65535 bind-param chegarasi
 const chunks: (typeof data)[] = [];
 for (let i = 0; i < data.length; i += CHUNK) chunks.push(data.slice(i, i + CHUNK));
 console.log(`Manba: ${csvPath}`);
