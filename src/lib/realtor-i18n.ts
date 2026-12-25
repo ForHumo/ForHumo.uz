@@ -1,6 +1,8 @@
 // Rieltor bot — 3 til (uz/ru/en). t(lang,key,vars) + til aniqlash + byudjet formatlagich
 // + mijoz/rieltor manuallari. Barcha foydalanuvchiga ko'rinadigan matn shu yerda.
 
+import { areaText, type AreaInput } from "./aus-area";
+
 export type Lang = "uz" | "ru" | "en";
 export const LANGS: Lang[] = ["uz", "ru", "en"];
 
@@ -96,7 +98,7 @@ const UZ: Dict = {
     // buyer-facing listing
     "bl.title": "🏘 <b>Sizning talabingizga mos e'lon</b>",
     "bl.cta": "Qiziqsangiz shu yerga <b>«Ha»</b> deb yozing — rieltorimiz siz bilan bog'lanadi.",
-    "unit.room": "xona", "unit.month": "/oy", "tag.rent": "ijara",
+    "unit.room": "xona", "unit.sotix": "sotix", "unit.month": "/oy", "tag.rent": "ijara",
     // AI intake
     "intake.ai.off": "Hozircha tugmalar bilan davom etamiz. /qidirish bosing.",
     "intake.saved.buyer": "✅ So'rovingiz saqlandi! Mos e'lon chiqsa — rieltorimiz yuboradi. /obunam bilan ko'rasiz.",
@@ -217,7 +219,7 @@ const RU: Dict = {
     "relay.hdr": "📩 <b>Сообщение клиента</b>",
     "bl.title": "🏘 <b>Подходящее объявление для вас</b>",
     "bl.cta": "Если интересно — напишите сюда <b>«Да»</b>, риелтор свяжется с вами.",
-    "unit.room": "комн.", "unit.month": "/мес", "tag.rent": "аренда",
+    "unit.room": "комн.", "unit.sotix": "сот.", "unit.month": "/мес", "tag.rent": "аренда",
     "intake.ai.off": "Пока продолжим кнопками. Нажмите /qidirish.",
     "intake.saved.buyer": "✅ Запрос сохранён! Появится подходящее — риелтор отправит. Посмотреть: /obunam.",
     "intake.saved.seller": "✅ Объявление принято! Риелтор рассмотрит и при необходимости свяжется. Спасибо!",
@@ -334,7 +336,7 @@ const EN: Dict = {
     "relay.hdr": "📩 <b>Client message</b>",
     "bl.title": "🏘 <b>A listing that matches your request</b>",
     "bl.cta": "If interested, reply <b>\"Yes\"</b> here — our realtor will contact you.",
-    "unit.room": "rooms", "unit.month": "/mo", "tag.rent": "rent",
+    "unit.room": "rooms", "unit.sotix": "sotix", "unit.month": "/mo", "tag.rent": "rent",
     "intake.ai.off": "Let's continue with buttons for now. Press /qidirish.",
     "intake.saved.buyer": "✅ Your request is saved! When a match appears, our realtor will send it. See /obunam.",
     "intake.saved.seller": "✅ Your listing is received! Our realtor will review it and contact you if needed. Thanks!",
@@ -619,4 +621,9 @@ export function realtorManual(lang: Lang): string {
         "<b>MASLAHAT</b>",
         "Botga savol yozsangiz — AI joriy ma'lumot ustida javob beradi. Yangi mos juftliklar 09:00da keladi; tezroq — /yangilash.",
     ].join("\n");
+}
+
+/** Bot xabarlarida e'lon maydoni: "400 m² · 4 sotix" (Joymee hovlilarda areaM2 = sotix). */
+export function listingAreaBit(lang: Lang, l: AreaInput): string | null {
+    return areaText(l, t(lang, "unit.sotix"));
 }

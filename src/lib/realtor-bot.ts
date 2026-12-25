@@ -10,7 +10,7 @@ import { aiText, aiJSON, aiAvailable } from "@/lib/ai";
 import { Prisma, type RealtorListing, type RealtorBuyer } from "@prisma/client";
 import {
     type Lang, pickLang, asLang, langLabel, LANGS, DISTRICTS, BUDGET_RANGES, budgetLabel,
-    t, clientManual,
+    t, clientManual, listingAreaBit,
 } from "@/lib/realtor-i18n";
 
 const TOKEN = process.env.REALTOR_BOT_TOKEN;
@@ -506,7 +506,8 @@ function strengthDot(score: number): string {
 function listingHead(lang: Lang, l: RealtorListing, i: number): string {
     const bits = [priceBit(lang, l)];
     if (l.rooms != null) bits.push(`${l.rooms} ${t(lang, "unit.room")}`);
-    if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
+    const area = listingAreaBit(lang, l);
+    if (area) bits.push(area);
     if (l.floor) bits.push(`${esc(l.floor)} ${t(lang, "lbl.floor")}`);
     if (l.sellerName) bits.push(`👤 ${esc(l.sellerName)}`);
     if (l.phone) bits.push(`📞 ${esc(l.phone)}`);
@@ -525,7 +526,8 @@ export async function buildSellersDump(limit = 30, lang: Lang = "uz"): Promise<s
     const body = rows.map((l, i) => {
         const bits = [priceBit(lang, l)];
         if (l.rooms != null) bits.push(`${l.rooms} ${t(lang, "unit.room")}`);
-        if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
+        const area = listingAreaBit(lang, l);
+        if (area) bits.push(area);
         if (l.floor) bits.push(`${esc(l.floor)} ${t(lang, "lbl.floor")}`);
         if (l.sellerName) bits.push(`👤 ${esc(l.sellerName)}`);
         bits.push(l.phone ? `📞 ${esc(l.phone)}` : "📞 —");
@@ -666,7 +668,8 @@ function matchCardText(lang: Lang, l: RealtorListing, b: RealtorBuyer, reasons: 
     const room = t(lang, "unit.room");
     const lbits = [priceBit(lang, l)];
     if (l.rooms != null) lbits.push(`${l.rooms} ${room}`);
-    if (l.areaM2 != null) lbits.push(`${l.areaM2} m²`);
+    const area = listingAreaBit(lang, l);
+    if (area) lbits.push(area);
     if (l.floor) lbits.push(`${esc(l.floor)} ${t(lang, "lbl.floor")}`);
     const seller: string[] = [];
     if (l.sellerName) seller.push(`👤 ${esc(l.sellerName)}`);
@@ -804,13 +807,14 @@ export async function handleLeadCallback(cq: TgCallbackQuery): Promise<void> {
 
 // ── Murojaat loyihasi (AI yozadi, rieltor tasdiqlaydi) ──
 // Dictator uslubidagi gate: bot avtomat yubormaydi — rieltor "Ruxsat/Qayta yoz/Bekor" bilan boshqaradi.
-type ListingLike = Pick<RealtorListing, "propertyType" | "district" | "rooms" | "areaM2" | "floor" | "price" | "currency" | "dealType">;
+type ListingLike = Pick<RealtorListing, "propertyType" | "district" | "rooms" | "areaM2" | "floor" | "price" | "currency" | "dealType"> & { description?: string | null };
 function listingLine(lang: Lang, l: ListingLike): string {
     const bits: string[] = [];
     if (l.propertyType) bits.push(l.propertyType);
     if (l.district) bits.push(l.district);
     if (l.rooms != null) bits.push(`${l.rooms} ${t(lang, "unit.room")}`);
-    if (l.areaM2 != null) bits.push(`${l.areaM2} m²`);
+    const area = listingAreaBit(lang, l);
+    if (area) bits.push(area);
     if (l.floor) bits.push(`${l.floor} ${t(lang, "lbl.floor")}`);
     if (l.price != null) bits.push(`${money(l.price, l.currency)}${l.dealType === "RENT" ? t(lang, "unit.month") : ""}`);
     return bits.join(", ");
@@ -826,7 +830,7 @@ async function draftOutreach(clientLang: Lang, l: RealtorListing, b: RealtorBuye
     const langName = clientLang === "ru" ? "rus tilida (на русском)" : clientLang === "en" ? "ingliz tilida (in English)" : "o'zbek tilida";
     const ctx = JSON.stringify({
         mijoz: { ism: b.name, tuman: b.district, xona: b.rooms, byudjet: [b.budgetMin, b.budgetMax], tur: b.dealType },
-        elon: { tur: l.propertyType, tuman: l.district, xona: l.rooms, maydon: l.areaM2, qavat: l.floor, narx: l.price, valyuta: l.currency, tur_deal: l.dealType },
+        elon: { tur: l.propertyType, tuman: l.district, xona: l.rooms, maydon: listingAreaBit(clientLang, l), qavat: l.floor, narx: l.price, valyuta: l.currency, tur_deal: l.dealType },
     });
     const prompt =
         `Sen ko'chmas mulk rieltori nomidan mijozga yuboriladigan qisqa murojaat matnini ${langName} yozasan. ` +
@@ -897,7 +901,8 @@ export async function handleDraftCallback(cq: TgCallbackQuery): Promise<void> {
 function buyerListingText(clientLang: Lang, l: RealtorListing): string {
     const lbits = [priceBit(clientLang, l)];
     if (l.rooms != null) lbits.push(`${l.rooms} ${t(clientLang, "unit.room")}`);
-    if (l.areaM2 != null) lbits.push(`${l.areaM2} m²`);
+    const area = listingAreaBit(clientLang, l);
+    if (area) lbits.push(area);
     if (l.floor) lbits.push(`${esc(l.floor)} ${t(clientLang, "lbl.floor")}`);
     return [
         t(clientLang, "bl.title"),
@@ -1187,7 +1192,7 @@ async function materializeSeller(chatId: number | string, name: string | null, f
     // Rieltorlarga xabar — har biri o'z tilida.
     for (const rid of await realtorChatIds()) {
         const rl = await agentLang(rid);
-        const line = listingLine(rl, { propertyType: f.propertyType ?? null, district: f.district ?? null, rooms: f.rooms ?? null, areaM2: f.areaMax ?? f.areaMin ?? null, floor: null, price: f.price ?? null, currency: f.currency ?? "so'm", dealType: f.dealType ?? "SALE" });
+        const line = listingLine(rl, { propertyType: f.propertyType ?? null, district: f.district ?? null, rooms: f.rooms ?? null, areaM2: f.areaMax ?? f.areaMin ?? null, description: f.note ?? null, floor: null, price: f.price ?? null, currency: f.currency ?? "so'm", dealType: f.dealType ?? "SALE" });
         const phone = f.phone ? `\n📞 <code>${esc(f.phone)}</code>` : "";
         await tg("sendMessage", { chat_id: rid, text: t(rl, "intake.seller.notify", { line, phone, id: chatId }), parse_mode: "HTML" });
     }

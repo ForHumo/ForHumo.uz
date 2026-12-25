@@ -7,7 +7,7 @@ import { NextResponse, after } from "next/server";
 import type { RealtorListing } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { tg, sendMessage, downloadFile, importCsv, buildSellersDump, buildBuyersDump, buildPipeline, sendMatchCards, handleBotCallback, handleSubscriberMessage, handleSubscriberCallback, resolveRole, handleAdminCommand, agentLang, applyCommandMenus, applyDefaultClientMenus, realtorChatIds, langKeyboard, mgrStart, handleMgrText, mgrNewBtnKb, type Role } from "@/lib/realtor-bot";
-import { type Lang, t, realtorManual } from "@/lib/realtor-i18n";
+import { listingAreaBit, type Lang, t, realtorManual } from "@/lib/realtor-i18n";
 import { prelimCandidates, findMatches } from "@/lib/realtor-match";
 import { enrichMany, scrapeNewPartials, scrapeBuyers } from "@/lib/realtor-scrape";
 import { aiText, aiAvailable } from "@/lib/ai";
@@ -221,7 +221,7 @@ async function aiAnswer(chatId: number, question: string, lang: Lang) {
     const [listings, buyers] = await Promise.all([
         prisma.realtorListing.findMany({
             where: await hideTrashed(), take: 120, orderBy: { listedAt: { sort: "desc", nulls: "last" } },
-            select: { propertyType: true, price: true, prevPrice: true, currency: true, rooms: true, areaM2: true, floor: true, district: true, dealType: true, phone: true },
+            select: { propertyType: true, price: true, prevPrice: true, currency: true, rooms: true, areaM2: true, description: true, floor: true, district: true, dealType: true, phone: true },
         }),
         prisma.realtorBuyer.findMany({
             take: 200,
@@ -229,7 +229,7 @@ async function aiAnswer(chatId: number, question: string, lang: Lang) {
         }),
     ]);
     const langName = lang === "ru" ? "rus tilida (на русском)" : lang === "en" ? "ingliz tilida (in English)" : "o'zbek tilida";
-    const ctx = JSON.stringify({ sotuvchi_elonlari: listings, xaridor_sorovlari: buyers });
+    const ctx = JSON.stringify({ sotuvchi_elonlari: listings.map(({ areaM2, description, ...l }) => ({ ...l, maydon: listingAreaBit(lang, { propertyType: l.propertyType, areaM2, description }) })), xaridor_sorovlari: buyers });
     const prompt =
         "Sen ko'chmas mulk rieltori uchun aqlli yordamchisan. Quyida joriy e'lonlar (sotuvchi) va xaridor so'rovlari (JSON). " +
         "deal turi: SALE=sotuv, RENT=oylik ijara; prevPrice bo'lsa narx tushgan. " +
