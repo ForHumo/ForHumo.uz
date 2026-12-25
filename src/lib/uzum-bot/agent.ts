@@ -22,8 +22,10 @@ import { readSheet } from "./xlsx-read";
 import JSZip from "jszip";
 import { downloadFile, envAllowedIds, esc, isStaticAllowed, say, sendDocument, tg } from "./tg";
 import { OWNER_ID, commandsFor, isOwner, parseAccessCommand } from "./access";
-import { batchKb, cancelConfirmKb, cardKb, code, isPrivateChat, memberListText, menuKb, newItemKb, parseAction, publicReply, removeConfirmKb, reviewKb } from "./ui";
+import { batchKb, cancelConfirmKb, cardKb, code, isPrivateChat, memberListText, menuKb, newItemKb, parseAction, removeConfirmKb, reviewKb } from "./ui";
 import { fillTemplate } from "./xlsm-fill";
+import { addBatchToShop, customerMessage, shopCallback, shopCommand } from "@/lib/zayler/bot";
+import { addToShopKb } from "@/lib/zayler/ui";
 
 export { applyAnswer, classifyMessage, nextQuestion } from "./conversation";
 export type { TgMsg } from "./conversation";
@@ -389,6 +391,7 @@ async function buildAndSendClaimed(chatId: number, batchId: string): Promise<boo
     }
     await prisma.uzumBatch.update({ where: { id: batchId }, data: { status: "DONE" } });
     await say(chatId, "🎉 Tayyor! Faylni Uzum kabinetida \"Fayldan yuklash\" orqali yuklang.", removeKb);
+    await say(chatId, "🛒 Shu tovarlarni botdagi do'konga ham qo'yaymi?", addToShopKb(batchId));
     await say(chatId, "Keyingi partiya uchun:", menuKb(false));
     const author = await memberName(String(chatId));
     for (const id of await team()) {
@@ -626,7 +629,15 @@ async function handleCallback(cq: TgCallback) {
     const answer = (text?: string) => tg("answerCallbackQuery", { callback_query_id: cq.id, text });
     const chat = cq.message?.chat;
     if (!chat || !isPrivateChat(chat)) return void answer();
+    if (await shopCallback(cq)) return; // chek qarorlari — ruxsatni o'zi tekshiradi
     if (!(await canUse(cq.from.id))) return void answer("🔒 Ruxsat yo'q.");
+    if (cq.data?.startsWith("zp:add:")) {
+        await answer();
+        const added = await addBatchToShop(cq.data.slice(7));
+        return void say(chat.id, added.length
+            ? `🛒 Do'konga qo'yildi: ${added.length} ta.\n${added.map((a) => `${code(a.article)} ${esc(a.name)}`).join("\n").slice(0, 3000)}\n\nQaysi mashinaga mosligini kiriting: /moslik ARTIKUL Mashina, Mashina`
+            : "⚠️ Do'konga qo'yadigan tovar topilmadi.");
+    }
     const chatId = chat.id;
     const act = parseAction(cq.data ?? "");
     if (act) {
@@ -723,9 +734,7 @@ async function route(u: TgUpdate): Promise<void> {
     if (!m?.from || !isPrivateChat(m.chat)) return; // guruh/kanal — jim (bot faqat shaxsiy chatda)
     const chatId = m.chat.id;
     if (!(await canUse(m.from.id))) {
-        // Begonaga faqat matnli xabarga javob (fayl/rasmni hatto yuklamaymiz).
-        if (m.text) await say(chatId, publicReply(m.from.id));
-        return;
+        return customerMessage(chatId, m); // mijoz: do'kon va chek
     }
     const owner = isOwner(m.from.id);
     // Telegram transkripsiyasi yangi alifboda bo'lishi mumkin — hozirgi lotinga (bepul).
@@ -734,6 +743,7 @@ async function route(u: TgUpdate): Promise<void> {
     if (m.text?.trim().startsWith("/")) {
         const ac = parseAccessCommand(m.text);
         if (ac) return handleAccess(chatId, m.from.id, ac);
+        if (await shopCommand(chatId, m.text, owner)) return;
         if (/^\/start(@\w+)?$/i.test(m.text.trim())) await setMenu(m.from.id); // menyu shu odamga mos
     }
     const kind = classifyMessage(m);

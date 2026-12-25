@@ -2,7 +2,9 @@
 import { OWNER_ID } from "./access";
 import { esc } from "./tg";
 
-type Btn = { text: string; callback_data: string };
+import { shopBtn } from "@/lib/zayler/ui";
+
+type Btn = { text: string; callback_data?: string; web_app?: { url: string }; style?: "primary" | "success" | "danger" };
 type Kb = { reply_markup: { inline_keyboard: Btn[][] } };
 const kb = (rows: Btn[][]): Kb => ({ reply_markup: { inline_keyboard: rows } });
 const b = (text: string, callback_data: string): Btn => ({ text, callback_data });
@@ -11,7 +13,7 @@ const b = (text: string, callback_data: string): Btn => ({ text, callback_data }
 export const code = (s: string | number) => `<code>${esc(String(s))}</code>`;
 
 export const menuKb = (owner: boolean): Kb =>
-    kb([[b("🆕 Yangi partiya", "a:yangi"), b("📄 Shablon", "a:shablon")], [b("🛠 Uzum xatosi", "a:xato"), ...(owner ? [b("👥 Ruxsatlar", "u:list")] : [])]]);
+    kb([[b("🆕 Yangi partiya", "a:yangi"), b("📄 Shablon", "a:shablon")], [b("🛠 Uzum xatosi", "a:xato"), ...(owner ? [b("👥 Ruxsatlar", "u:list")] : [])], [shopBtn()]]);
 
 export const batchKb = (): Kb =>
     kb([[b("➡️ Keyingi tovar", "a:keyingi"), b("✅ Tugatish", "a:tugadi")], [b("✖️ Bekor qilish", "a:bekor")]]);
@@ -38,16 +40,6 @@ export function memberListText(users: { tgId: string; name: string | null }[]): 
     lines.push("", "➕ Qo'shish: <code>/qosh ID Ism</code>");
     const rows = users.map((u) => [b(`🗑 ${(u.name ?? u.tgId).slice(0, 30)} — olib tashlash`, `u:rm:${u.tgId}`)]);
     return { text: lines.join("\n"), extra: kb(rows) };
-}
-
-export function publicReply(userId: number): string {
-    return [
-        "👋 Assalomu alaykum! Bu <b>Zayler</b> avtoehtiyot qismlar do'konining boti.",
-        "",
-        "🔒 Hozircha bot faqat Zayler jamoasi uchun ishlaydi. Tez orada shu yerda mahsulotlarni ko'rib, buyurtma berish mumkin bo'ladi.",
-        "",
-        `🆔 Sizning ID: ${code(userId)}`,
-    ].join("\n");
 }
 
 const ACTIONS = new Set(["xato", "yangi", "shablon", "keyingi", "tugadi", "bekor", "bekorok", "qoldir", "start"]);

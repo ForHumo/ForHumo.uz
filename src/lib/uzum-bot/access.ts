@@ -33,6 +33,7 @@ export const MEMBER_COMMANDS: Cmd[] = [
     { command: "nusxa", description: "Oldingi tovardan nusxa: /nusxa <artikul>" },
     { command: "xato", description: "Uzum xatosini tuzatish" },
     { command: "bekor", description: "Partiyani bekor qilish" },
+    { command: "dokon", description: "Do'kon: tovar, narx, qoldiq" },
     { command: "start", description: "Yordam" },
 ];
 

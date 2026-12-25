@@ -2,7 +2,7 @@
 import { createHash, timingSafeEqual } from "crypto";
 import { OWNER_ID } from "./access";
 
-const TOKEN = () => process.env.ZAYLER_BOT || process.env.UZUM_BOT_TOKEN;
+export const TOKEN = () => process.env.ZAYLER_BOT || process.env.UZUM_BOT_TOKEN;
 export const MAX_TG_DOWNLOAD = 20 * 1024 * 1024; // Bot API getFile chegarasi
 
 /** Webhook secret tokendan hosil qilinadi — alohida env shart emas. */
@@ -63,6 +63,22 @@ export async function sendDocument(chatId: number | string, bytes: Uint8Array, f
         return (await r.json().catch(() => ({ ok: false, description: "bad_json" }))) as TgResp;
     } catch (e) {
         return { ok: false, description: String(e).slice(0, 200) } as TgResp;
+    }
+}
+
+/** Xotiradagi faylni (chek rasmi/PDF) istalgan metod bilan yuborish. */
+export async function sendFile<T = unknown>(method: "sendPhoto" | "sendDocument", chatId: number | string, field: string, bytes: Uint8Array, filename: string, mime: string, extra: Record<string, unknown> = {}): Promise<TgResp<T>> {
+    const t = TOKEN();
+    if (!t) return { ok: false, description: "no_token" };
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    for (const [k, v] of Object.entries(extra)) form.append(k, typeof v === "string" ? v : JSON.stringify(v));
+    form.append(field, new Blob([new Uint8Array(bytes)], { type: mime }), filename);
+    try {
+        const r = await fetch(`https://api.telegram.org/bot${t}/${method}`, { method: "POST", body: form });
+        return (await r.json().catch(() => ({ ok: false, description: "bad_json" }))) as TgResp<T>;
+    } catch (e) {
+        return { ok: false, description: String(e).slice(0, 200) };
     }
 }
 

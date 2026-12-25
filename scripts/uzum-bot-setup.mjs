@@ -42,6 +42,7 @@ const MEMBER = [
     { command: "nusxa", description: "Oldingi tovardan nusxa: /nusxa <artikul>" },
     { command: "xato", description: "Uzum xatosini tuzatish" },
     { command: "bekor", description: "Partiyani bekor qilish" },
+    { command: "dokon", description: "Do'kon: tovar, narx, qoldiq" },
     { command: "start", description: "Yordam" },
 ];
 const OWNER = [...MEMBER,
@@ -53,6 +54,12 @@ const pub = await call("setMyCommands", { commands: [{ command: "start", descrip
 console.log("setMyCommands (hamma):", pub.ok ? "OK" : pub.description);
 const own = await call("setMyCommands", { commands: OWNER, scope: { type: "chat", chat_id: 8090445018 } });
 console.log("setMyCommands (ega):", own.ok ? "OK" : own.description);
+
+// Chat pastidagi doimiy tugma — Zayler do'koni (Mini App). ZAYLER_APP_URL bilan src/lib/zayler/ui.ts appUrl() bir xil bo'lsin.
+const app = await call("setChatMenuButton", {
+    menu_button: { type: "web_app", text: "Do'kon", web_app: { url: process.env.ZAYLER_APP_URL || env.ZAYLER_APP_URL || `${BASE}/zayler` } },
+});
+console.log("setChatMenuButton:", app.ok ? "OK" : app.description);
 
 const info = await call("getWebhookInfo");
 console.log("Webhook:", info.result?.url, info.result?.last_error_message ? `oxirgi xato: ${info.result.last_error_message}` : "");

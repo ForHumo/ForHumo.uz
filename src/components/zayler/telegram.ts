@@ -1,0 +1,56 @@
+// Telegram Mini App SDK — kerakli qismi va API chaqiruvi (client).
+type BackButton = { show(): void; hide(): void; onClick(f: () => void): void; offClick(f: () => void): void };
+export type WebApp = {
+    initData: string; ready(): void; expand(): void; openLink(url: string): void; isVersionAtLeast(v: string): boolean;
+    setHeaderColor(c: string): void; setBackgroundColor(c: string): void; disableVerticalSwipes?(): void;
+    BackButton: BackButton; HapticFeedback?: { impactOccurred(s: "light" | "medium"): void; notificationOccurred(t: "success" | "error"): void };
+};
+
+export const BOT_URL = "https://t.me/zaylerbot";
+export const webApp = (): WebApp | null => (typeof window === "undefined" ? null : (window as unknown as { Telegram?: { WebApp?: WebApp } }).Telegram?.WebApp ?? null);
+export const inTelegram = () => !!webApp()?.initData;
+export const buzz = (kind: "light" | "success" | "error" = "light") => {
+    const w = webApp();
+    if (!w?.initData || !w.isVersionAtLeast("6.1")) return;
+    if (kind === "light") w.HapticFeedback?.impactOccurred("light");
+    else w.HapticFeedback?.notificationOccurred(kind);
+};
+
+const ERRORS: Record<string, string> = {
+    auth: "Ilovani yopib, botdan qayta oching.", no_card: "To'lov hozircha ulanmagan. Birozdan keyin urinib ko'ring.",
+    out_of_stock: "Bu tovardan omborda yetarli emas. Sonini kamaytiring.", unavailable: "Savatdagi tovar sotuvdan olingan. Uni savatdan olib tashlang.",
+    bad_phone: "Telefon raqamni to'liq yozing.", bad_location: "Xaritadan O'zbekistondagi joyni belgilang.",
+    too_many: "Tugallanmagan so'rovlaringiz ko'p. Avval ularni yakunlang yoki biroz kuting.", too_big: "Fayl katta. 4 MB dan kichik rasm yuklang.",
+    bad_image: "Rasmni ochib bo'lmadi. Chek skrinshotini yuklang.", bad_status: "Bu buyurtma holati o'zgargan. Buyurtmalar sahifasini oching.",
+    notify_failed: "Yuborib bo'lmadi. Birozdan keyin qayta urinib ko'ring.",
+};
+
+export class ApiError extends Error {}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+    let r: Response;
+    try {
+        r = await fetch(`/api/zayler/${path}`, { ...init, headers: { ...init.headers, "X-Telegram-Init-Data": webApp()?.initData ?? "" } });
+    } catch {
+        throw new ApiError("Internet aloqasi yo'q. Qayta urinib ko'ring.");
+    }
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new ApiError(ERRORS[b.error] ?? "Bajarib bo'lmadi. Qayta urinib ko'ring.");
+    return b as T;
+}
+
+/** Katta yoki HEIC rasmni telefonda JPEG'ga keltiradi; PDF o'zgarmaydi. */
+export async function shrink(f: File): Promise<File> {
+    if (f.type === "application/pdf") return f;
+    try {
+        const bmp = await createImageBitmap(f);
+        const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+        c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+        const b = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.88));
+        return b ? new File([b], "chek.jpg", { type: "image/jpeg" }) : f;
+    } catch {
+        return f;
+    }
+}

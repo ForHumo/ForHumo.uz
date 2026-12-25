@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { batchKb, cardKb, code, isPrivateChat, memberListText, menuKb, parseAction, publicReply } from "./ui";
+import { batchKb, cardKb, code, isPrivateChat, memberListText, menuKb, parseAction } from "./ui";
 
-const datas = (kb: { inline_keyboard: { callback_data: string }[][] }) => kb.inline_keyboard.flat().map((b) => b.callback_data);
+const datas = (kb: { inline_keyboard: { callback_data?: string }[][] }) => kb.inline_keyboard.flat().flatMap((b) => b.callback_data ?? []);
 
 test("code wraps ids as HTML monospace and escapes", () => {
     expect(code("1817061199")).toBe("<code>1817061199</code>");
@@ -11,6 +11,7 @@ test("code wraps ids as HTML monospace and escapes", () => {
 test("owner menu has members button; member menu does not", () => {
     expect(datas(menuKb(true).reply_markup)).toEqual(["a:yangi", "a:shablon", "a:xato", "u:list"]);
     expect(datas(menuKb(false).reply_markup)).toEqual(["a:yangi", "a:shablon", "a:xato"]);
+    expect(menuKb(false).reply_markup.inline_keyboard.at(-1)?.[0].web_app?.url).toContain("/zayler");
 });
 
 test("batch keyboard: next, finish, cancel", () => {
@@ -34,9 +35,6 @@ test("empty member list says so and has no buttons", () => {
     expect(r.extra.reply_markup.inline_keyboard).toEqual([]);
 });
 
-test("public reply shows the stranger's own id to copy", () => {
-    expect(publicReply(555666777)).toContain("<code>555666777</code>");
-});
 
 test("parseAction splits callback data; rejects unknown", () => {
     expect(parseAction("a:yangi")).toEqual({ kind: "a", arg: "yangi", arg2: undefined });

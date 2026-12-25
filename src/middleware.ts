@@ -19,6 +19,8 @@ const DOMAIN_PREFIXES: Record<string, string> = {
     // "humomarket.uz": "/market",
 };
 
+const ZAYLER_HOSTS = new Set(["zayler.vercel.app"]);
+
 const LOCALES = ["uz", "ru", "en"] as const;
 const DEFAULT_LOCALE = "uz";
 
@@ -29,6 +31,14 @@ function stripPort(host: string): string {
 export default function middleware(req: NextRequest) {
     const host = stripPort(req.headers.get("host") || "");
     const prefix = DOMAIN_PREFIXES[host];
+
+    // Zayler Mini App: alohida root layout (src/app/zayler), locale prefiksi yo'q.
+    if (ZAYLER_HOSTS.has(host)) {
+        const url = req.nextUrl.clone();
+        if (!/^\/zayler(\/|$)/.test(url.pathname)) url.pathname = `/zayler${url.pathname === "/" ? "" : url.pathname}`;
+        return NextResponse.rewrite(url);
+    }
+    if (/^\/zayler\/?$/.test(req.nextUrl.pathname)) return NextResponse.next();
 
     if (prefix) {
         const url = req.nextUrl.clone();

@@ -5434,3 +5434,61 @@ model HuquqEvidenceChunk {
 
   @@id([evidenceId, seq])
 }
+
+// ── Zayler do'koni (@zaylerbot Mini App, /zayler). Spec: docs/superpowers/specs/2026-12-25-zayler-shop-design.md
+model ZaylerProduct {
+  id        String   @id @default(cuid())
+  article   String   @unique
+  name      String
+  note      String   @default("") // sarlavha ostidagi qisqa satr
+  brand     String   @default("")
+  category  String   @default("boshqa") // src/lib/zayler/catalog.ts CATEGORIES
+  cars      String[] @default([]) // tasdiqlangan mos mashinalar
+  specs     Json     @default("[]") // [["O'rni","Old o'q"], ...]
+  price     Int      @default(0) // so'm; 0 = mijozga ko'rinmaydi
+  stock     Int? // null = hisoblanmaydi
+  images    String[] @default([])
+  cutout    Boolean  @default(false) // rasmlar shaffof fonli
+  uzumUrl   String?
+  active    Boolean  @default(true)
+  sort      Int      @default(100)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active, sort])
+}
+
+model ZaylerOrder {
+  id            String   @id @default(cuid())
+  number        Int      @unique @default(autoincrement())
+  clientKey     String   @unique // ikki marta bosilganda takror yaratilmasin
+  tgId          String
+  tgName        String
+  tgUsername    String?
+  phone         String
+  delivery      String // KURYER | POCHTA
+  address       String   @default("")
+  lat           Float
+  lng           Float
+  items         Json // [{article,name,price,qty}] — buyurtma paytidagi narx
+  total         Int
+  status        String   @default("AWAIT_RECEIPT")
+  receiptFileId String?
+  receiptKind   String? // photo | document
+  receiptHash   String?
+  adminMsgs     Json     @default("[]") // [{chat,id}] tasdiqlovchilardagi xabarlar
+  rejectReason  String?
+  decidedBy     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([tgId, createdAt])
+  @@index([receiptHash])
+}
+
+// card = {number,name}, uzumShop = {url}
+model ZaylerSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
