@@ -21,6 +21,8 @@ export const productKb = (article: string, uzumUrl: string | null): Kb => kb([
     ...(uzumUrl ? [[{ text: "🟣 Uzum Market'da olish", url: uzumUrl }]] : []),
 ]);
 
+export const cartKb = (code: string): Kb => kb([[app("🛒 Savatni ochish", `?c=${code}`, "success")]]);
+
 export const customerOrderKb = (to: OrderStatus): Kb => kb([[app(to === "REJECTED" ? "🧾 Chekni qayta yuborish" : "📦 Buyurtmani ko'rish", "?s=order", to === "REJECTED" ? "danger" : "primary")]]);
 
 export const decideKb = (id: string): Kb => kb([[{ text: "✅ Tasdiqlash", callback_data: `zo:ok:${id}`, style: "success" }, { text: "❌ Rad etish", callback_data: `zo:no:${id}`, style: "danger" }]]);

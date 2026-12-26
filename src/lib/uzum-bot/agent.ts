@@ -719,7 +719,8 @@ async function route(u: TgUpdate): Promise<void> {
     const m = u.message;
     if (!m?.from || !isPrivateChat(m.chat)) return; // guruh/kanal — jim (bot faqat shaxsiy chatda)
     const chatId = m.chat.id;
-    if (!(await canUse(m.from.id))) {
+    // Do'kon havolasi (?start=p_…, c_…) jamoaga ham mijozdek ochiladi.
+    if (/^\/start\s+[cp]_/.test(m.text ?? "") || !(await canUse(m.from.id))) {
         return customerMessage(chatId, m); // mijoz: do'kon va chek
     }
     const owner = isOwner(m.from.id);

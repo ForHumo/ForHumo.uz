@@ -7,11 +7,12 @@ import { OWNER_ID } from "@/lib/uzum-bot/access";
 import { esc, say, tg } from "@/lib/uzum-bot/tg";
 import { guessCategory, som, uzumLink } from "./catalog";
 import { saveImported, type Saved } from "./admin";
+import { unpackCart } from "./cart-link";
 import { guessCars } from "./cars";
 import { REJECT_REASONS, parseCard } from "./order";
 import { cleanArticle, uzumImg, type ImportItem } from "./product";
-import { canConfirm, decide, getSetting, setSetting, submitReceipt, type Receipt } from "./shop";
-import { adminKb, appUrl, customerKb, decideKb, importKb, productKb, reasonKb } from "./ui";
+import { canConfirm, decide, getSetting, listProducts, setSetting, submitReceipt, type Receipt } from "./shop";
+import { adminKb, appUrl, cartKb, customerKb, decideKb, importKb, productKb, reasonKb } from "./ui";
 import { hasUzumKey, pullUzum } from "./uzum-api";
 import { syncUzum, type SyncResult } from "./uzum-sync";
 import { countryUz } from "./uzum-file";
@@ -36,6 +37,18 @@ export async function customerMessage(chatId: number, m: TgMsg): Promise<void> {
             if (!r.ok) await say(chatId, caption, productKb(p.article, p.uzumUrl));
             return;
         }
+    }
+    // Saytda yig'ilgan savat: tovarlar havolaning o'zida.
+    const packed = m.text?.match(/^\/start\s+c_([\w-]{5,60})$/)?.[1];
+    if (packed) {
+        const products = await listProducts(), cart = unpackCart(packed, products), items = products.filter((p) => cart[p.article]);
+        if (items.length) return void say(chatId, [
+            "🛒 <b>Savatingiz tayyor</b>", "",
+            ...items.map((p) => `• ${esc(p.name)} x ${cart[p.article]} = ${som(p.price * cart[p.article])} so'm`), "",
+            `💰 Jami: <b>${som(items.reduce((s, p) => s + p.price * cart[p.article], 0))} so'm</b>`,
+            ...(items.length < packed.length / 5 ? ["⚠️ Savatdagi ba'zi tovarlar hozir sotuvda yo'q."] : []),
+            "Savatni ochib, yetkazish joyini belgilang va to'lang.",
+        ].join("\n"), cartKb(packed));
     }
     await say(chatId, [
         "👋 Assalomu alaykum! Bu <b>Zayler</b> — avtoehtiyot qismlar do'koni.", "",

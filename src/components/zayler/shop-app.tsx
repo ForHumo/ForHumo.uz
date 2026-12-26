@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { carImg, carOf } from "@/lib/zayler/cars";
 import { CATEGORIES, som, type ShopProduct } from "@/lib/zayler/catalog";
+import { MAX_LINKED, packCart, unpackCart, type Cart } from "@/lib/zayler/cart-link";
 import { normalizePhone } from "@/lib/zayler/order";
 import { bannerTarget, thumbImg, type Banner } from "@/lib/zayler/product";
 import type { Card, OrderView } from "@/lib/zayler/shop";
@@ -17,7 +18,6 @@ import { MapPicker, type Place } from "./map-picker";
 import { ApiError, BOT_URL, api, buzz, inTelegram, openUrl, shrink, webApp } from "./telegram";
 
 type Screen = "home" | "catalog" | "cart" | "me" | "item" | "pay" | "order" | "admin";
-type Cart = Record<string, number>;
 type Saved = { cart?: Cart; car?: string | null; cars?: string[]; phone?: string; place?: Place | null; extra?: string; delivery?: "KURYER" | "POCHTA"; fav?: string[] };
 
 const TABS: { id: Screen; title: string; icon: string }[] = [
@@ -68,13 +68,13 @@ const TITLE: Record<OrderView["status"], [string, string]> = {
 };
 const STAGE: Partial<Record<OrderView["status"], number>> = { CHECKING: 1, PAID: 2, SHIPPED: 2, DONE: 4 };
 
-export function ShopApp({ products, banners, uzumShop, failed, openArticle, openScreen }: {
-    products: ShopProduct[]; banners: Banner[]; uzumShop: string | null; failed: boolean; openArticle: string | null; openScreen: "order" | "admin" | null;
+export function ShopApp({ products, banners, uzumShop, failed, openArticle, openCart, openScreen }: {
+    products: ShopProduct[]; banners: Banner[]; uzumShop: string | null; failed: boolean; openArticle: string | null; openCart: string | null; openScreen: "order" | "admin" | null;
 }) {
     const by = useMemo(() => new Map(products.map((p) => [p.article, p])), [products]);
     const router = useRouter();
     const linked = openArticle ? by.get(openArticle) : undefined;
-    const [screen, setScreen] = useState<Screen>(openScreen ?? (linked ? "item" : "home"));
+    const [screen, setScreen] = useState<Screen>(openScreen ?? (linked ? "item" : openCart ? "cart" : "home"));
     const [sel, setSel] = useState<ShopProduct | undefined>(linked ?? products[0]);
     const [pic, setPic] = useState(0);
     const [cart, setCart] = useState<Cart>({});
@@ -172,7 +172,8 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
         }
         try {
             const s = JSON.parse(localStorage.getItem(STORE) ?? "{}") as Saved;
-            if (s.cart) setCart(Object.fromEntries(Object.entries(s.cart).filter(([a, n]) => by.has(a) && !by.get(a)!.soldOut && n > 0).map(([a, n]) => [a, Math.min(n, by.get(a)!.max)])));
+            const sent = openCart && !loaded.current ? unpackCart(openCart, [...by.values()]) : {}; // saytdan o'tgan savat
+            setCart({ ...Object.fromEntries(Object.entries(s.cart ?? {}).filter(([a, n]) => by.has(a) && !by.get(a)!.soldOut && n > 0).map(([a, n]) => [a, Math.min(n, by.get(a)!.max)])), ...sent });
             const g = readGarage({ cars: s.cars ?? (s.car ? [s.car] : []), car: s.car });
             if (g?.cars.length) setGarage(g);
             else void cloudGarage().then((c) => c?.cars.length && setGarage((now) => (now.cars.length ? now : c)));
@@ -186,7 +187,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
         loaded.current = true;
         const t = setTimeout(() => setBoot(false), calm() ? 0 : 650);
         return () => clearTimeout(t);
-    }, [by]);
+    }, [by, openCart]);
     useEffect(() => {
         if (!loaded.current || boot) return;
         try { localStorage.setItem(STORE, JSON.stringify({ cart, car, cars: myCars, phone, place, extra, delivery, fav } satisfies Saved)); } catch { /* taqiqlangan */ }
@@ -547,9 +548,10 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                     {(!wide || tgUser) && <div aria-live="polite"><dt>{courier ? `Kuryer${ship && typeof ship === "object" && "km" in ship ? `, ${String(ship.km).replace(".", ",")} km` : ""}` : "Pochtaga topshirish"}</dt><dd>{courier ? shipText(ship, !!place, tgUser) : "Bepul"}</dd></div>}
                 </dl>
                 {wide && !tgUser && <p className="s">Yetkazish va to&apos;lov Telegram botda rasmiylashtiriladi.</p>}
+                {!tgUser && inCart.length > MAX_LINKED && <p className="s">Botga birinchi {MAX_LINKED} xil tovar o&apos;tadi. Qolganini botda qo&apos;shing.</p>}
                 {!courier && (!wide || tgUser) && <p className="s">Pochta haqini o&apos;zingiz pochtaga to&apos;laysiz, u jamiga kirmaydi.</p>}
                 <div className="row sumr"><span className="s">Jami</span><span className="price">{som(total + fee)} <small>so&apos;m</small></span></div>
-                {tgUser ? <Go wide onGo={checkout}>To&apos;lovga o&apos;tish</Go> : <a className="btn g wide" href={`${BOT_URL}?start=${inCart.length === 1 ? `p_${inCart[0].article}` : "shop"}`}>Telegram&apos;da buyurtma berish</a>}
+                {tgUser ? <Go wide onGo={checkout}>To&apos;lovga o&apos;tish</Go> : <a className="btn g wide" href={`${BOT_URL}?start=c_${packCart(inCart.map((p) => [p.article, cart[p.article]]))}`}>Telegram&apos;da buyurtma berish</a>}
             </div></> : <><h1>Savat bo&apos;sh</h1><p className="s" style={{ margin: "10px 0 22px" }}>Tovarni oching va savatga qo&apos;shing.</p><Go onGo={() => go("catalog")}>Katalogni ochish</Go></>}</div></section>
 
             <section {...scr("pay")}><div className="in">{order && <>
