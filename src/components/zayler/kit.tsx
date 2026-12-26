@@ -1,6 +1,7 @@
 "use client";
 // Zayler Mini App — umumiy bo'laklar: asosiy tugma, tovar rasmi, tavsiyali maydon.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { thumbImg } from "@/lib/zayler/product";
 import { Icon } from "./icons";
 import { buzz } from "./telegram";
 
@@ -25,7 +26,7 @@ export function Go({ children, onGo, wide, disabled }: { children: ReactNode; on
 /** Rasm yo'q yoki ochilmasa quti ikonkasi chiqadi (Uzum'dagi rasm keyin o'chib ketishi mumkin). */
 export function Pic({ p }: { p: { images: string[]; cutout: boolean } }) {
     const [bad, setBad] = useState<string>();
-    const src = p.images[0];
+    const src = p.images[0] && thumbImg(p.images[0]);
     // Rasm React ulanishidan oldin sinib bo'lsa onError kelmaydi, shuning uchun ref ham tekshiradi.
     return src && src !== bad ? <img className={`pic${p.cutout ? "" : " cv"}`} src={src} alt="" loading="lazy" onError={() => setBad(src)} ref={(el) => { if (el?.complete && !el.naturalWidth && el.currentSrc) setBad(src); }} />
         : <span className="pic none-pic"><Icon n="box" size={26} /></span>;

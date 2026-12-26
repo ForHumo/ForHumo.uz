@@ -7,6 +7,7 @@ import { TOKEN, esc, say, sendFile, tg } from "@/lib/uzum-bot/tg";
 import { MAX_QTY, som, type ShopProduct } from "./catalog";
 import { DEFAULT_TARIFF, parseTariff, readQuote, type Tariff } from "./delivery";
 import { FROM, REJECT_REASONS, courierLine, formatPhone, priceItems, splitItems, type OrderInput, type OrderItem, type OrderStatus } from "./order";
+import { uzumImg } from "./product";
 import { customerOrderKb, decideKb, nextStepKb } from "./ui";
 
 /** Chekni tasdiqlaydi (founder qarori 2026-12-25). Unga xabar yetmasa — egaga. */
@@ -29,7 +30,7 @@ export function toShopProduct(p: ZaylerProduct): ShopProduct {
         article: p.article, name: p.name, note: p.note, brand: p.brand, category: p.category, cars: p.cars,
         specs: Array.isArray(p.specs) ? (p.specs as [string, string][]) : [], price: p.price,
         soldOut: p.stock !== null && p.stock <= 0, max: Math.min(MAX_QTY, p.stock ?? MAX_QTY),
-        images: p.images, cutout: p.cutout, uzumUrl: p.uzumUrl,
+        images: p.images.map(uzumImg), cutout: p.cutout, uzumUrl: p.uzumUrl,
     };
 }
 

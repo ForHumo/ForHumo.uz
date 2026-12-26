@@ -2,7 +2,7 @@
 import type { ZaylerProduct } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canUse } from "@/lib/uzum-bot/members";
-import type { Banner, ImportItem, ProductInput } from "./product";
+import { uzumImg, type Banner, type ImportItem, type ProductInput } from "./product";
 import { canConfirm, getSetting } from "./shop";
 
 /** Bot jamoasi va to'lov tasdiqlovchisi (Jaloliddin). */
@@ -13,7 +13,7 @@ export const getBanners = async (): Promise<Banner[]> => (await getSetting<Banne
 export type AdminProduct = ProductInput & { updatedAt: string };
 export const toAdmin = (p: ZaylerProduct): AdminProduct => ({
     article: p.article, name: p.name, note: p.note, brand: p.brand, category: p.category, cars: p.cars, price: p.price, stock: p.stock,
-    specs: Array.isArray(p.specs) ? (p.specs as [string, string][]) : [], images: p.images, cutout: p.cutout, uzumUrl: p.uzumUrl, active: p.active, updatedAt: p.updatedAt.toISOString(),
+    specs: Array.isArray(p.specs) ? (p.specs as [string, string][]) : [], images: p.images.map(uzumImg), cutout: p.cutout, uzumUrl: p.uzumUrl, active: p.active, updatedAt: p.updatedAt.toISOString(),
 });
 
 /** Formadan: hamma maydon yoziladi. `fresh` bo'lsa mavjud artikul ustiga yozilmaydi. */

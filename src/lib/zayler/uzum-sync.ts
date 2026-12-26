@@ -16,6 +16,18 @@ export const newItems = (items: ImportItem[], have: Iterable<string>, seen: Iter
     return items.filter((i) => !known.has(i.article));
 };
 
+/** O'chirilgan tovar keyingi sinxronda qayta tushmasin. */
+async function forget(article: string) {
+    const s = (await getSetting<State>(KEY)) ?? { at: 0, seen: [], total: 0, error: null };
+    if (!s.seen.includes(article)) await setSetting(KEY, { ...s, seen: [...s.seen, article].slice(-3000) });
+}
+
+/** Butunlay o'chiradi (buyurtmalarda nomi va narxi qoladi). Uzum sinxroni uni qaytarmaydi. */
+export async function deleteProduct(article: string): Promise<boolean> {
+    await forget(article);
+    return (await prisma.zaylerProduct.deleteMany({ where: { article } })).count > 0;
+}
+
 /** null = yaqinda tekshirilgan. */
 export async function syncUzum(force = false): Promise<SyncResult | null> {
     const old = await getSetting<State>(KEY);

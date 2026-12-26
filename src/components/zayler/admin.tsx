@@ -28,14 +28,21 @@ export function AdminPanel({ say, oops, changed, backRef }: Ctx & { backRef: Mut
     const [d, setD] = useState<Data | null>(null);
     const [tab, setTab] = useState<(typeof TABS)[number][0]>("tovar");
     const [edit, setEdit] = useState<AdminProduct | "new" | null>(null);
-    const [q, setQ] = useState("");
+    const [q, setQ] = useState(""), [asked, setAsked] = useState<string | null>(null);
     const load = useCallback(() => api<Data>("admin").then(setD), []);
     useEffect(() => { load().catch(oops); }, [load, oops]);
     useEffect(() => { backRef.current = () => { if (!edit) return false; setEdit(null); return true; }; return () => { backRef.current = () => false; }; }, [edit, backRef]);
     useEffect(() => { document.getElementById("admin")?.scrollTo(0, 0); }, [edit, tab]);
 
     if (!d) return <h1>Yuklanmoqda</h1>;
-    if (edit) return <ProductForm key={edit === "new" ? "new" : edit.article} start={edit === "new" ? EMPTY : edit} fresh={edit === "new"} tpl={d.template} say={say} oops={oops} onSaved={(p) => {
+    const remove = async (article: string) => {
+        try {
+            await api(`admin/products?article=${encodeURIComponent(article)}`, { method: "DELETE" });
+            setD({ ...d, products: d.products.filter((x) => x.article !== article) });
+            setAsked(null); setEdit(null); changed(); buzz("success"); say("Tovar o'chirildi");
+        } catch (e) { oops(e); }
+    };
+    if (edit) return <ProductForm key={edit === "new" ? "new" : edit.article} start={edit === "new" ? EMPTY : edit} fresh={edit === "new"} tpl={d.template} say={say} oops={oops} onRemove={remove} onSaved={(p) => {
         setD({ ...d, products: [p, ...d.products.filter((x) => x.article !== p.article)] });
         setEdit(null); changed(); buzz("success"); say(p.price ? "Saqlandi" : "Saqlandi. Narx qo'yilgach mijozga ko'rinadi");
     }} />;
@@ -48,7 +55,8 @@ export function AdminPanel({ say, oops, changed, backRef }: Ctx & { backRef: Mut
             <Go wide onGo={() => setEdit("new")}><Icon n="plus" />Tovar qo&apos;shish</Go>
             {d.products.length > 6 && <label className="f srch"><Icon n="find" /><input value={q} onChange={(e) => setQ(e.target.value)} maxLength={60} placeholder="Artikul yoki nomi" aria-label="Tovar qidirish" autoComplete="off" /></label>}
             <ul className="list adm">{list.slice(0, 100).map((p) => (
-                <li key={p.article}><button onClick={() => setEdit(p)}><Pic p={p} /><span><b>{p.name}</b><span className="s">{p.article}{!p.active ? ", yashirin" : !p.price ? ", narxsiz" : p.stock === 0 ? ", tugagan" : ""}</span></span><em>{p.price ? som(p.price) : "—"}</em></button></li>
+                <li key={p.article}><div className="row0"><button onClick={() => setEdit(p)}><Pic p={p} /><span><b>{p.name}</b><span className="s">{p.article}{!p.active ? ", yashirin" : !p.price ? ", narxsiz" : p.stock === 0 ? ", tugagan" : ""}</span></span><em>{p.price ? som(p.price) : "—"}</em></button><button className="rnd" onClick={() => setAsked(asked === p.article ? null : p.article)} aria-expanded={asked === p.article} aria-label={`${p.name}: o'chirish`}><Icon n="trash" /></button></div>
+                {asked === p.article && <Ask onYes={() => remove(p.article)} onNo={() => setAsked(null)} />}</li>
             ))}</ul>
             {!list.length && <p className="s" style={{ marginTop: 16 }}>{t ? "Topilmadi." : "Hali tovar yo'q. Qo'lda qo'shing yoki Uzum faylini yuklang."}</p>}
             {list.length > 100 && <p className="s">Yana {list.length - 100} ta. Qidiruvdan foydalaning.</p>}
@@ -65,9 +73,14 @@ const Field = ({ label, value, onChange, ...rest }: { label: string; value: stri
 const digits = (s: string) => s.replace(/\D/g, "").slice(0, 9);
 const Switch = ({ on, set, children }: { on: boolean; set: (v: boolean) => void; children: string }) => <button className="sw" role="switch" aria-checked={on} onClick={() => set(!on)}><span>{children}</span><i /></button>;
 
-function ProductForm({ start, fresh, tpl, say, oops, onSaved }: { start: ProductInput; fresh: boolean; tpl: Data["template"]; onSaved: (p: AdminProduct) => void } & Omit<Ctx, "changed">) {
+const Ask = ({ onYes, onNo }: { onYes: () => Promise<void>; onNo: () => void }) => (
+    <div className="ask" role="group" aria-label="O'chirishni tasdiqlash"><p>Tovar do&apos;kondan butunlay o&apos;chiriladi. Vaqtincha olib turish uchun uni yashirish mumkin.</p>
+        <div className="acts"><Go onGo={onYes}>Ha, o&apos;chirish</Go><button className="btn g" onClick={onNo}>Qoldirish</button></div></div>
+);
+
+function ProductForm({ start, fresh, tpl, say, oops, onSaved, onRemove }: { start: ProductInput; fresh: boolean; tpl: Data["template"]; onRemove: (article: string) => Promise<void>; onSaved: (p: AdminProduct) => void } & Omit<Ctx, "changed">) {
     const [v, setV] = useState<ProductInput>(start);
-    const [busy, setBusy] = useState(0), [cars, setCars] = useState(false), [touched, setTouched] = useState(!!start.cars.length);
+    const [busy, setBusy] = useState(0), [ask, setAsk] = useState(false), [cars, setCars] = useState(false), [touched, setTouched] = useState(!!start.cars.length);
     const set = <K extends keyof ProductInput>(k: K, x: ProductInput[K]) => setV((o) => ({ ...o, [k]: x }));
     const spec = (k: string) => v.specs.find((s) => s[0] === k)?.[1] ?? "";
     const setSpec = (k: string, x: string) => setV((o) => ({ ...o, specs: o.specs.some((s) => s[0] === k) ? o.specs.map((s) => (s[0] === k ? [k, x] : s)) : [...o.specs, [k, x]] }));
@@ -110,6 +123,7 @@ function ProductForm({ start, fresh, tpl, say, oops, onSaved }: { start: Product
         <Field label="Uzum'dagi sahifasi (havola)" inputMode="url" maxLength={400} value={v.uzumUrl ?? ""} onChange={(x) => set("uzumUrl", x || null)} />
         <Switch on={v.active} set={(x) => set("active", x)}>Mijozga ko&apos;rinadi</Switch>
         <div style={{ marginTop: 20 }}><Go wide onGo={save}>Saqlash</Go></div>
+        {!fresh && (ask ? <Ask onYes={() => onRemove(start.article)} onNo={() => setAsk(false)} /> : <button className="btn g wide" style={{ marginTop: 10 }} onClick={() => setAsk(true)}><Icon n="trash" />Tovarni o&apos;chirish</button>)}
     </>;
 }
 

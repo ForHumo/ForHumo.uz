@@ -146,7 +146,9 @@ dt{color:var(--soft)}dd{font-weight:550;text-align:right}
 
 /* Prototipdan keyingi qo'shimchalar */
 a.btn,a.pill{color:inherit;text-decoration:none}
-.stage.card img{inset:6% 10%;width:80%;height:88%;border-radius:22px;object-fit:cover}
+/* "card" nomi to'lov kartasida ham bor: uning o'lchami sahnaga o'tmasin */
+.stage.card{margin:0;padding:0;height:320px;display:block;border-radius:0}
+.stage.card img{inset:0;margin:auto;width:auto;height:96%;max-width:100%;border-radius:22px;object-fit:cover}
 .th img.cv{object-fit:cover;border-radius:9px}
 .pic{width:46px;height:46px;object-fit:contain;flex:none}.pic.cv{object-fit:cover;border-radius:12px}
 .line .pic{width:92px;height:92px}
@@ -166,10 +168,10 @@ svg.i.side{transform:rotate(-90deg)}
 
 /* ── Bosh sahifa, katalog, profil, boshqaruv ── */
 #home .hero{display:block;width:calc(100% + 12px);margin:0 -6px;aspect-ratio:1.86}
-.stage.auto img{filter:drop-shadow(0 9px 6px rgba(16,17,20,.26));inset:auto auto 31% calc(50% - var(--w,94%)/2);width:var(--w,94%);height:auto}
-.stage.cover img{filter:none;scale:1.07}
-/* cloth.ts: canvas rasmdan PAD ulushida katta (342px en, 1500x550 rasm) */
-.stage canvas{position:absolute;left:calc(50% - 198.500px);top:calc(50% - 105.500px);width:397px;height:211px;transition:transform .7s var(--out),opacity .4s}
+.stage.auto img{filter:none;inset:auto auto 31% calc(50% - var(--w,94%)/2);width:var(--w,94%);height:auto}
+/* Tinch surat (cover.webp) va jonli mato (cloth/) bitta qutida, bir xil kadrda */
+.stage.cover img,.mato{filter:none;inset:auto;left:calc(50% - 184px);top:calc(50% - 126px);width:368px;height:252px}
+.mato{position:absolute;transition:transform .7s var(--out),opacity .4s}.mato canvas{display:block;width:100%;height:100%}.mato.wait{opacity:0;transition:none}
 #home .drape{touch-action:pan-y;cursor:grab}#home .drape:active{cursor:grabbing}
 .own{margin-top:10px}.own h1{font-size:25px}.own .btn{min-height:46px;padding:0 17px;border-radius:15px;font-size:15px}.own.add .btn{min-height:54px;font-size:16px}
 .cats.mine{margin-top:12px;padding-bottom:4px}.mine button{flex:none;width:76px;height:52px;border-radius:15px;display:grid;place-items:center;padding:6px}.mine img{width:100%;height:100%;object-fit:contain}
@@ -247,3 +249,7 @@ svg.i.x{transform:rotate(45deg)}
 .ttl{align-items:flex-start}.ttl .fav{margin:-4px -8px 0 0}
 .pill .brand{height:20px;width:auto;max-width:46px;object-fit:contain}
 .toast{background:rgba(255,255,255,.93)}
+
+/* Tovarni o'chirish */
+.adm li{position:relative}.adm li>.row0{display:flex;align-items:center;gap:4px}.adm .row0>button:first-child{flex:1;min-width:0}.adm .row0>.rnd{display:grid;place-items:center;width:46px;min-height:46px;height:46px;padding:0;color:var(--soft)}.adm .row0>.rnd svg.i{width:22px;height:22px}
+.ask{padding:6px 0 14px}.ask p{font-weight:500}.ask .acts{margin-top:10px}.ask .acts button{width:auto;min-height:46px;padding-block:0}

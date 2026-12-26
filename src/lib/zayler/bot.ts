@@ -9,7 +9,7 @@ import { guessCategory, som, uzumLink } from "./catalog";
 import { saveImported, type Saved } from "./admin";
 import { guessCars } from "./cars";
 import { REJECT_REASONS, parseCard } from "./order";
-import { cleanArticle, type ImportItem } from "./product";
+import { cleanArticle, uzumImg, type ImportItem } from "./product";
 import { canConfirm, decide, getSetting, setSetting, submitReceipt, type Receipt } from "./shop";
 import { adminKb, appUrl, customerKb, decideKb, importKb, productKb, reasonKb } from "./ui";
 import { hasUzumKey, pullUzum } from "./uzum-api";
@@ -31,7 +31,7 @@ export async function customerMessage(chatId: number, m: TgMsg): Promise<void> {
         if (p?.active && p.price > 0) {
             const caption = [`<b>${esc(p.name)}</b>`, p.note && esc(p.note), `🔢 Artikul: ${code(p.article)}`, p.cars.length ? `🚗 ${esc(p.cars.join(", "))}` : "", `💰 <b>${som(p.price)} so'm</b>`].filter(Boolean).join("\n");
             // public/zayler ichidagi shaffof .webp yonida Telegram uchun fonli .jpg turadi.
-            const photo = p.images[0] && new URL(p.images[0].replace(/^(\/zayler\/.+)\.webp$/, "$1.jpg"), "https://www.forhumo.uz").toString();
+            const photo = p.images[0] && new URL(uzumImg(p.images[0]).replace(/^(\/zayler\/.+)\.webp$/, "$1.jpg"), "https://www.forhumo.uz").toString();
             const r = photo ? await tg("sendPhoto", { chat_id: chatId, photo, caption, parse_mode: "HTML", ...productKb(p.article, p.uzumUrl) }) : { ok: false };
             if (!r.ok) await say(chatId, caption, productKb(p.article, p.uzumUrl));
             return;

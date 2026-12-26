@@ -6,11 +6,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { carImg, carOf } from "@/lib/zayler/cars";
 import { CATEGORIES, som, type ShopProduct } from "@/lib/zayler/catalog";
 import { normalizePhone } from "@/lib/zayler/order";
-import { bannerTarget, type Banner } from "@/lib/zayler/product";
+import { bannerTarget, thumbImg, type Banner } from "@/lib/zayler/product";
 import type { Card, OrderView } from "@/lib/zayler/shop";
 import { AdminPanel } from "./admin";
 import { CarPicker, EMPTY_GARAGE, addCar, cloudFav, cloudGarage, dropCar, readGarage, saveCloud, saveFav, toggleFav, type Garage } from "./garage";
-import { makeCloth, type Cloth } from "./cloth";
+import { loadCloth, type Cloth } from "./cloth";
 import { Icon, Sprite, UzumLogo } from "./icons";
 import { Go, Pic, calm } from "./kit";
 import { MapPicker, type Place } from "./map-picker";
@@ -23,7 +23,7 @@ type Saved = { cart?: Cart; car?: string | null; cars?: string[]; phone?: string
 const TABS: { id: Screen; title: string; icon: string }[] = [
     { id: "home", title: "Asosiy", icon: "home" }, { id: "catalog", title: "Katalog", icon: "grid" }, { id: "cart", title: "Savat", icon: "bag" }, { id: "me", title: "Profil", icon: "user" },
 ];
-const COVER = "/zayler/cover.webp"; // garaj bo'sh: Zayler yopqichidagi mashina
+const COVER = "/zayler/cover.webp?v=2"; // garaj bo'sh: Zayler yopqichidagi mashina
 const HOUSE: Banner = { id: "house", image: null, title: "Kerakli qism yo'qmi?", text: "Artikulini yozing, bor-yo'qligini aytamiz.", link: "qidiruv", active: true };
 const STORE = "zayler-v1";
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -219,6 +219,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
         return () => ro.disconnect();
     }, [setZ, put]);
 
+    const noCar = useCallback(() => { buzz("error"); say("Mashina tanlamagansiz"); }, [say]);
     // Rasm almashishi: eskisi chapga chiqadi, yangisi o'ngdan kiradi.
     const lastPic = useRef({ src: "", pic: 0 });
     useEffect(() => {
@@ -227,25 +228,32 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
         const fwd = pic >= lastPic.current.pic, olds = [...st.children] as HTMLElement[];
         const im = new Image();
         im.alt = ""; im.src = src;
-        if (olds.length) im.className = fwd ? "from-r" : "from-l";
-        st.append(im);
-        cloth.current = null;
-        if (kind === "cover") {
-            // Yopqich jonli mato bo'ladi: rasm o'rniga xuddi shu joyga canvas qo'yiladi.
-            void im.decode().then(() => {
-                const c = im.isConnected && im.className === "" && !calm() ? makeCloth(im, 342) : null;
-                if (!c) return;
-                c.el.addEventListener("webglcontextlost", () => { cloth.current = null; if (c.el.isConnected) c.el.replaceWith(im); });
-                im.replaceWith(c.el);
-                cloth.current = c;
-            }).catch(() => {});
-        } else if (kind === "auto") im.style.setProperty("--w", `${Math.round(100 * Math.min(0.97, 0.97 * Math.sqrt(ratio / 2.75)))}%`);
+        // Mato bir marta quriladi, bo'limlar almashganda o'sha qaytadi.
+        const now: HTMLElement = kind === "cover" && cloth.current ? cloth.current.el : im;
+        if (olds.length) now.className = `${now === im ? "" : "mato "}${fwd ? "from-r" : "from-l"}`;
+        st.append(now);
+        if (kind === "cover" && now === im && !calm()) {
+            // Avval tinch surat, kirish harakati tugagach o'rniga jonli mato.
+            setTimeout(() => {
+                if (!im.isConnected || cloth.current) return;
+                const put3d = (el: HTMLElement) => { if (!im.isConnected || im.className) return false; el.classList.add("wait"); im.after(el); return true; };
+                const lost = () => { const el = st.querySelector<HTMLElement>(".mato"); cloth.current = null; if (el) { if (im.isConnected) el.remove(); else el.replaceWith(im); } };
+                loadCloth(put3d, noCar, lost).then((c) => {
+                    if (!c) return;
+                    if (!im.isConnected || im.className) { c.el.remove(); return c.destroy(); } // shu orada boshqa rasmga o'tilgan
+                    cloth.current = c;
+                    // Birinchi kadr chizilgach surat olinadi: miltillamaydi.
+                    requestAnimationFrame(() => requestAnimationFrame(() => { c.el.classList.remove("wait"); im.remove(); }));
+                }).catch(() => {});
+            }, 900);
+        } else if (kind === "auto") im.style.setProperty("--w", `${Math.round(100 * Math.min(0.97, 0.97 * Math.sqrt(ratio / 1.95), 0.54 * ratio))}%`);
         for (const k of ["card", "auto", "cover"]) st.classList.toggle(k, k === kind);
-        void im.offsetWidth;
-        im.className = "";
-        olds.forEach((o) => { o.className = fwd ? "from-l" : "from-r"; setTimeout(() => o.remove(), 700); });
+        void now.offsetWidth;
+        now.classList.remove("from-r", "from-l");
+        olds.filter((o) => o !== now).forEach((o) => { o.classList.add(fwd ? "from-l" : "from-r"); setTimeout(() => { if (/from-/.test(o.className)) o.remove(); }, 700); });
         lastPic.current = { src, pic };
-    }, [src, pic, kind, ratio]);
+    }, [src, pic, kind, ratio, noCar]);
+    useEffect(() => () => { cloth.current?.destroy(); cloth.current = null; }, []);
 
     // ── Amallar ──
     const setItem = (a: string, n: number) => setCart((c) => { const r = { ...c }; if (n < 1) delete r[a]; else r[a] = Math.min(n, by.get(a)!.max); return r; });
@@ -326,13 +334,12 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     const uzum = (url: string) => { buzz(); openUrl(url); };
     // ── Yopqich matosi: kursor yoki barmoq ostida qimirlaydi, tortilsa xabar chiqadi ──
     const grab = useRef<{ x: number; told: boolean } | null>(null);
-    const spot = (e: React.PointerEvent) => { const r = (cloth.current?.el ?? e.currentTarget).getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] as const; };
-    const noCar = () => { buzz("error"); say("Mashina tanlamagansiz"); };
     const drape = {
-        onPointerDown: (e: React.PointerEvent) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); grab.current = { x: e.clientX, told: false }; cloth.current?.down(...spot(e)); },
+        onPointerDown: (e: React.PointerEvent) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); grab.current = { x: e.clientX, told: false }; cloth.current?.down(e.clientX, e.clientY); },
         onPointerMove: (e: React.PointerEvent) => {
-            const g = grab.current, pulled = cloth.current?.move(...spot(e), !!g);
-            if (g && !g.told && (pulled || (!cloth.current && Math.abs(e.clientX - g.x) > 24))) { g.told = true; noCar(); }
+            const g = grab.current;
+            cloth.current?.move(e.clientX, e.clientY);
+            if (g && !g.told && !cloth.current && Math.abs(e.clientX - g.x) > 24) { g.told = true; noCar(); }
         },
         onPointerUp: () => { grab.current = null; cloth.current?.up(); },
         onPointerCancel: () => { grab.current = null; cloth.current?.up(); },
@@ -452,7 +459,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
             <section {...scr("item")}><div className="in">{sel && <>
                 <Swipe onSwipe={(d) => setPic((n) => (n + d + sel.images.length) % Math.max(1, sel.images.length))} />
                 {sel.images.length > 1 && <div className="th" role="group" aria-label="Rasmlar">{sel.images.slice(0, 6).map((s, i) => (
-                    <button key={s} aria-label={`${i + 1}-rasm`} aria-pressed={pic === i} onClick={() => setPic(i)}><img src={s} alt="" className={sel.cutout ? "" : "cv"} /></button>
+                    <button key={s} aria-label={`${i + 1}-rasm`} aria-pressed={pic === i} onClick={() => setPic(i)}><img src={thumbImg(s)} alt="" className={sel.cutout ? "" : "cv"} /></button>
                 ))}</div>}
                 <div className="row ttl"><h1>{sel.name}</h1>{heart(sel)}</div>
                 <div className="row" style={{ marginTop: 14 }}><p className="price">{som(sel.price)} <small>so&apos;m</small></p>{sel.soldOut && <p className="s">Hozir tugagan</p>}</div>

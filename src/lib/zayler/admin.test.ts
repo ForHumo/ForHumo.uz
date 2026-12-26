@@ -3,7 +3,7 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { readSheet } from "@/lib/uzum-bot/xlsx-read";
 import { findCars, guessCars } from "./cars";
-import { bannerTarget, parseBanners, parseProduct } from "./product";
+import { bannerTarget, parseBanners, parseProduct, thumbImg, uzumImg } from "./product";
 import { uzumUrl } from "@/components/zayler/telegram";
 import { newItems } from "./uzum-sync";
 import { articleOf, countryUz, itemsFromSheet, itemsFromUzum, templateColumns } from "./uzum-file";
@@ -80,6 +80,13 @@ describe("Uzum sinxroni", () => {
     });
     it("artikuli o'qilmaydigan SKU yo'qolmaydi", () => {
         expect(itemsFromUzum([{ title: "Kolodka", skuList: [{ skuId: 77, sellerItemCode: "КОЛОДКА", price: 5000 }] }])[0]).toMatchObject({ article: "UZ77", price: 5000 });
+    });
+    it("Uzum rasmi fayl nomi bilan ochiladi, ro'yxatda kichigi", () => {
+        const [i] = itemsFromUzum([{ title: "Kolodka", image: "https://images.uzum.uz/dcna3dltssac73efqsn0", skuList: [{ sellerItemCode: "A1", price: 1 }] }]);
+        expect(i.images).toEqual(["https://images.uzum.uz/dcna3dltssac73efqsn0/original.jpg"]);
+        expect(uzumImg(i.images[0])).toBe(i.images[0]);
+        expect(uzumImg("/zayler/a/b.webp")).toBe("/zayler/a/b.webp");
+        expect(thumbImg(i.images[0])).toBe("https://images.uzum.uz/dcna3dltssac73efqsn0/t_product_540_high.jpg");
     });
     it("havola tilsiz ochiladi", () => {
         expect(uzumUrl("https://uzum.uz/uz/shop/zayler")).toBe("https://uzum.uz/shop/zayler");

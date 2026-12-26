@@ -18,11 +18,16 @@ export const cleanArticle = (v: unknown): string => {
     return /^[\w.-]{1,60}$/.test(a) ? a : "";
 };
 
+/** Uzum API rasmni faqat kaliti bilan beradi (https://images.uzum.uz/<kalit>): fayl nomisiz u 404 qaytaradi. */
+export const uzumImg = (u: string): string => u.replace(/^(https:\/\/images\.uzum\.uz\/[\w-]+)\/?$/, "$1/original.jpg");
+/** Ro'yxat uchun kichik nusxa (Uzum rasmida 540 px); qolgan rasm o'zgarmaydi. */
+export const thumbImg = (u: string): string => u.replace(/^(https:\/\/images\.uzum\.uz\/[\w-]+)\/original\.jpg$/, "$1/t_product_540_high.jpg");
+
 /** Rasm: https havola yoki public/zayler ichidagi fayl. */
 export const imageUrl = (v: unknown): string | null => {
     if (typeof v !== "string" || v.length > 600) return null;
     if (/^\/zayler\/[\w./-]+$/.test(v) && !v.includes("..")) return v;
-    try { const u = new URL(v); return u.protocol === "https:" ? u.toString() : null; } catch { return null; }
+    try { const u = new URL(v); return u.protocol === "https:" ? uzumImg(u.toString()) : null; } catch { return null; }
 };
 const images = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map(imageUrl).filter((x): x is string => !!x))].slice(0, 10) : []);
 const specs = (v: unknown): [string, string][] => (Array.isArray(v) ? v : [])
