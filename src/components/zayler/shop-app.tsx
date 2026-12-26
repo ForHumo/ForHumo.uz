@@ -2,7 +2,7 @@
 // Zayler Mini App: bosh sahifa (garaj, banner, filtr, tovarlar), katalog, savat → to'lov (chek) → buyurtma, profil, boshqaruv.
 // Asosiy naqsh: bitta rasm (stage: mashina yoki tovar) va Z qirralari hamma ekranda yashaydi, ekran almashganda joyini o'zgartiradi.
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { carImg, carOf } from "@/lib/zayler/cars";
 import { CATEGORIES, som, type ShopProduct } from "@/lib/zayler/catalog";
 import { normalizePhone } from "@/lib/zayler/order";
@@ -40,6 +40,22 @@ const blades = (W: number, H: number): Record<string, [Blade, Blade, Blade]> => 
     logo: [[W * 0.18, H * 0.18, W * 0.64, 1], [W * 0.18, H * 0.18, W * 0.64, 1], [W * 0.18, H * 0.18, W * 0.64, 1]],
     bare: [[W * 1.25, H * 0.2, W, 0], [W * 0.1, H * 0.5, W * 1.1, 1], [-W * 0.3, H * 0.52, W * 1.3, 1]],
 });
+
+/* Kompyuter: telefon chizmasi rasm atrofiga (yoki markazga) kattalashtirib qo'yiladi */
+const wideBlades = (W: number, H: number, mark: string, a: { x: number; y: number; w: number } | null): [Blade, Blade, Blade] => {
+    const off: Blade = [W, 0, W / 2, 0];
+    if (mark === "quiet" || mark === "cart") return [off, [W, -H * 0.2, W / 2, 0], [-W / 2, H * 0.6, W / 2, 0]];
+    if (mark === "bare") return [off, [W * 0.46, H * 0.16, W * 0.62, 1], [W * 0.3, H * 0.2, W * 0.62, 1]];
+    const U = a ? a.w * (mark === "home" ? 1.07 : 1.11) : 430, x0 = a ? a.x - U * 0.045 : (W - U) / 2, y0 = a ? a.y - U * 0.215 : 0;
+    return blades(U, a ? U * 2.164 : H)[mark].map(([x, y, w, o], i) => [x + x0, y + y0, mark === "home" && i === 1 && W < 1140 ? w * 0.84 : w, mark === "item" && i === 1 ? 0 : o]) as [Blade, Blade, Blade];
+};
+
+const WIDE = "(min-width:900px)"; // zayler.css dagi kompyuter bo'limi bilan bir xil
+const watchWide = (f: () => void) => { const m = matchMedia(WIDE); m.addEventListener("change", f); return () => m.removeEventListener("change", f); };
+/** Elementning ekran (scr) ichidagi joyi. */
+const spot = (el: HTMLElement, s: HTMLElement) => { let x = 0, y = 0; for (let e: HTMLElement | null = el; e && e !== s; e = e.offsetParent as HTMLElement | null) { x += e.offsetLeft; y += e.offsetTop; } return { x, y, w: el.offsetWidth }; };
+/** Brauzer tarixi: "Orqaga" do'kon ichida ishlasin (Telegram'da o'z tugmasi bor). */
+type Trail = { s: Screen; a?: string; from: Screen; n: number };
 
 const TITLE: Record<OrderView["status"], [string, string]> = {
     AWAIT_RECEIPT: ["To'lov kutilmoqda", "Kartaga o'tkazing va chekni yuboring."],
@@ -88,6 +104,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     const [tgUser, setTgUser] = useState(true);
     const [boot, setBoot] = useState(true);
     const [far, setFar] = useState(false);
+    const wide = useSyncExternalStore(watchWide, () => matchMedia(WIDE).matches, () => false);
 
     const app = useRef<HTMLElement>(null), stage = useRef<HTMLDivElement>(null), z = useRef<SVGSVGElement>(null), cloth = useRef<Cloth | null>(null);
     const loaded = useRef(false), key = useRef(""), toastT = useRef<ReturnType<typeof setTimeout>>(undefined), opener = useRef<HTMLElement | null>(null);
@@ -108,11 +125,35 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
         toastT.current = setTimeout(() => setToast(""), 2600);
     }, []);
     const oops = useCallback((e: unknown) => { buzz("error"); say(e instanceof ApiError ? e.message : "Bajarib bo'lmadi. Qayta urinib ko'ring."); }, [say]);
-    const go = useCallback((s: Screen) => { setScreen(s); setPic(0); setFar(false); document.getElementById(s)?.scrollTo(0, 0); }, []);
-    const open = (p: ShopProduct) => { setSel(p); setQty(1); setFrom(screen === "item" ? from : screen); go("item"); };
+    const trail = useRef<Trail>({ s: screen, a: linked?.article, from: "home", n: 0 });
+    const show1 = useCallback((s: Screen) => { setScreen(s); setPic(0); setFar(false); document.getElementById(s)?.scrollTo(0, 0); }, []);
+    const go = useCallback((s: Screen, a?: string, src: Screen = "home") => {
+        const t = trail.current;
+        if (!inTelegram() && (t.s !== s || t.a !== a)) {
+            trail.current = { s, a, from: src, n: t.n + 1 };
+            history.pushState({ zayler: trail.current }, "", a ? `?p=${encodeURIComponent(a)}` : location.pathname);
+        }
+        show1(s);
+    }, [show1]);
+    const open = (p: ShopProduct) => { const f = screen === "item" ? from : screen; setSel(p); setQty(1); setFrom(f); go("item", p.article, f); };
+    useEffect(() => {
+        if (inTelegram()) return;
+        history.replaceState({ ...history.state, zayler: trail.current }, "");
+        const f = (e: PopStateEvent) => {
+            const t = (e.state as { zayler?: Trail } | null)?.zayler, p = t?.a ? by.get(t.a) : undefined;
+            if (!t || (t.s === "item" && !p)) return;
+            trail.current = t;
+            if (p) { setSel(p); setQty(1); setFrom(t.from); }
+            setSheet(null);
+            show1(t.s);
+        };
+        addEventListener("popstate", f);
+        return () => removeEventListener("popstate", f);
+    }, [by, show1]);
     const adminBack = useRef<() => boolean>(() => false); // boshqaruv ichidagi sahifani yopadi
     const back = useCallback(() => {
         if (screen === "admin" && adminBack.current()) return;
+        if (screen === "item" && trail.current.n > 0 && !inTelegram()) return history.back();
         go(screen === "pay" ? "order" : screen === "item" ? from : "me");
     }, [go, screen, from]);
     const search = (text = "") => { setQ(text); setCat(null); setFit(false); go("catalog"); setTimeout(() => document.getElementById("q")?.focus({ preventScroll: true }), 60); };
@@ -194,24 +235,26 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
         const el = s.querySelector<HTMLElement>("[data-anc]");
         st.classList.toggle("still", still);
         if (!el || !el.offsetParent) { st.style.opacity = "0"; return; }
-        let x = 0, y = 0;
-        for (let e: HTMLElement | null = el; e && e !== s; e = e.offsetParent as HTMLElement | null) { x += e.offsetLeft; y += e.offsetTop; }
+        const { x, y } = spot(el, s), base = st.offsetWidth;
         const d = el.dataset.anc === "wide" ? el.offsetWidth : Math.min(el.offsetWidth, el.offsetHeight * (screen === "cart" ? 1 : 1.02));
-        st.style.opacity = boot ? "0" : String(screen === "cart" || screen === "home" ? 1 : Math.max(0, 1 - Math.max(0, top - 90) / 200));
-        st.style.transform = `translate3d(${x + (el.offsetWidth - d) / 2}px,${y + (el.offsetHeight - d) / 2 - top}px,0) scale(${d / 320})${boot ? " translateY(46px) scale(.9)" : ""}`;
-    }, [screen, boot]);
+        st.style.opacity = boot ? "0" : String(wide || screen === "cart" || screen === "home" ? 1 : Math.max(0, 1 - Math.max(0, top - 90) / 200));
+        st.style.transform = `translate3d(${x + (el.offsetWidth - d) / 2}px,${y + (el.offsetHeight - d) / 2 - top}px,0) scale(${d / base})${boot ? " translateY(46px) scale(.9)" : ""}`;
+    }, [screen, boot, wide]);
     const mark = boot ? "logo" : screen === "order" ? (!order ? "bare" : ["PAID", "SHIPPED", "DONE"].includes(order.status) ? "logo" : "wait") : screen === "cart" && !count ? "bare" : screen === "catalog" || screen === "me" || screen === "admin" ? "quiet" : screen;
     const setZ = useCallback(() => {
         const a = app.current;
         if (!a || !z.current) return;
-        const pos = blades(a.clientWidth, a.clientHeight)[mark];
+        const s = a.querySelector<HTMLElement>(`#${screen}`), el = (mark === "home" || mark === "item") && s?.querySelector<HTMLElement>("[data-anc]");
+        const pos = wide ? wideBlades(a.clientWidth, a.clientHeight, mark, s && el ? spot(el, s) : null) : blades(a.clientWidth, a.clientHeight)[mark];
         [...z.current.children].forEach((g, i) => {
             const [x, y, w, o] = pos[i];
             Object.assign((g as SVGGElement).style, { transform: `translate(${x}px,${y}px) scale(${w / 745}) translate(-270px,-365px)`, opacity: String(o) });
         });
-    }, [mark]);
+    }, [mark, screen, wide]);
     const firstPut = useRef(true);
     useLayoutEffect(() => { setZ(); put(firstPut.current); firstPut.current = false; }, [setZ, put, count, src, order?.status, car]);
+    // Kompyuterda klaviatura (bo'sh joy, PageDown) sahifani darhol aylantirsin.
+    useEffect(() => { if (wide && !boot && screen !== "catalog") document.getElementById(screen)?.focus({ preventScroll: true }); }, [wide, boot, screen]);
     useEffect(() => {
         const ro = new ResizeObserver(() => { setZ(); put(true); });
         ro.observe(app.current!);
@@ -364,12 +407,18 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
     const live = CATEGORIES.map((c) => ({ ...c, n: products.filter((p) => p.category === c.id).length }));
     const ads = banners.length ? banners : [HOUSE];
     const w0 = typeof window === "undefined" || boot ? null : webApp()?.initDataUnsafe?.user;
-    const scr = (id: Screen) => ({ id, className: `scr${!boot && screen === id ? " on" : ""}`, inert: screen !== id, onScroll: () => { if (screen !== id) return; put(true); setFar(document.getElementById(id)!.scrollTop > 36); } });
+    const scr = (id: Screen) => ({ id, className: `scr${!boot && screen === id ? " on" : ""}`, inert: screen !== id, tabIndex: -1, onScroll: () => { if (screen !== id) return; put(true); setFar(document.getElementById(id)!.scrollTop > 36); } });
     const sh = (id: typeof sheet) => ({ className: `sheet${sheet === id ? " on" : ""}`, inert: sheet !== id, role: "dialog" as const });
     const step = (n: number, set: (n: number) => void, max: number, min: number) => (
         <><button onClick={() => set(Math.max(min, n - 1))} aria-label="Kamaytirish"><Icon n="minus" /></button><output>{n}</output><button onClick={() => (n < max ? set(n + 1) : say("Omborda boshqa yo'q"))} aria-label="Ko'paytirish"><Icon n="plus" /></button></>
     );
     const thumb = (p: ShopProduct) => <Pic p={p} />;
+    const buy = sel && !sel.soldOut && <>
+        <div className="step g">{cart[sel.article] ? step(cart[sel.article], (n) => setItem(sel.article, n), sel.max, 0) : step(qty, setQty, sel.max, 1)}</div>
+        <Go onGo={add}>{cart[sel.article] ? "Savatni ochish" : "Savatga qo'shish"}</Go>
+    </>;
+    const tab = screen === "item" ? from : deep ? "me" : screen; // menyuda yonib turadigan bo'lim
+    const close = wide && <button className="rnd shut" onClick={shut} aria-label="Yopish"><Icon n="plus" className="x" /></button>;
     const inCatalogFit = car && fit;
     const heart = (p: ShopProduct) => <button className={`fav${fav.includes(p.article) ? " on" : ""}`} aria-pressed={fav.includes(p.article)} aria-label={`${p.name}: yoqtirganlar`} onClick={() => like(p)}><Icon n="heart" size={21} /></button>;
     const tile = (p: ShopProduct) => (
@@ -395,15 +444,15 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
 
             <header className="top">
                 <button className="rnd g back" onClick={back} inert={!deep} aria-label="Orqaga"><Icon n="back" /></button>
-                <div className="logo"><img src="/zayler/mark.webp" alt="" /><img src="/zayler/word.webp" alt="Zayler" /></div>
-                {screen === "admin" || screen === "catalog" ? <span /> : <button className="rnd g" onClick={() => search()} aria-label="Qidirish"><Icon n="find" /></button>}
+                <button className="logo" disabled={!wide} onClick={() => go("home")}><img src="/zayler/mark.webp" alt="" /><img src="/zayler/word.webp" alt="Zayler" /></button>
+                {screen === "admin" || screen === "catalog" ? <span /> : <button className="rnd g" onClick={() => search()} aria-label="Qidirish"><Icon n="find" /><span className="dsk">Artikul yoki nom</span></button>}
             </header>
 
             <section {...scr("home")}><div className="in">
                 {car ? <button className="hero" data-anc="wide" onClick={() => show("car")} aria-label={`${car}: mashinani almashtirish`} />
                     : <div className="hero drape" data-anc="wide" role="img" aria-label="Yopqich ostidagi mashina" {...drape} />}
                 {car ? <div className="row own"><div><h1>{car}</h1><p className="s">{products.filter((p) => p.cars.includes(car)).length} ta mos tovar</p></div><button className="btn g" onClick={() => show("car")}>Almashtirish</button></div>
-                    : <div className="own add"><Go wide onGo={() => show("car")}><Icon n="plus" />Mashina qo&apos;shish</Go></div>}
+                    : <div className="own add"><h1 className="dsk">Mashinangizni tanlang</h1><p className="s dsk">Unga mos qismlar birinchi chiqadi.</p><Go wide onGo={() => show("car")}><Icon n="plus" />Mashina qo&apos;shish</Go></div>}
                 {myCars.length > 1 && <div className="cats mine" role="group" aria-label="Garajdagi mashinalar">{myCars.map((c) => <button key={c} className="g" aria-pressed={c === car} aria-label={c} onClick={() => { buzz(); changeGarage({ cars: myCars, car: c }); setFit(true); }}><img src={carImg(carOf(c)!, true)} alt="" /></button>)}</div>}
                 <div className="ads" role="group" aria-label="Aksiyalar">{ads.map((b) => (
                     <button key={b.id} className={`ad${b.image ? " im" : ""}`} onClick={() => tapBanner(b)}>
@@ -424,7 +473,7 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
             <section {...scr("catalog")}><div className="in">
                 <h1>Katalog</h1>
                 <label className="f srch"><Icon n="find" /><input id="q" value={q} onChange={(e) => setQ(e.target.value)} maxLength={120} placeholder="Artikul yoki tovar nomi" aria-label="Artikul yoki tovar nomi" autoComplete="off" enterKeyHint="search" />{q && <button onClick={() => setQ("")} aria-label="Tozalash"><Icon n="plus" className="x" /></button>}</label>
-                {!text && <div className="kinds" role="group" aria-label="Bo'limlar">{live.map((c) => (
+                {(!text || wide) && <div className="kinds" role="group" aria-label="Bo'limlar">{live.map((c) => (
                     <button key={c.id} className="g" aria-pressed={cat === c.id} onClick={() => setCat(cat === c.id ? null : c.id)}><Icon n={c.icon} size={30} /><span>{c.title}<small>{c.n ? `${c.n} ta` : "hali yo'q"}</small></span></button>
                 ))}</div>}
                 <div className="cats">{fitPill}<button className="pill g" aria-pressed={cheap} onClick={() => setCheap(!cheap)}><Icon n="sort" />Arzon avval</button></div>
@@ -435,45 +484,47 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                 <h1>{w0?.first_name ?? "Profil"}</h1>
                 {w0?.username && <p className="s">@{w0.username}</p>}
                 {admin && <button className="tool g" onClick={() => go("admin")}><Icon n="gear" size={28} /><span><b>Do&apos;kon boshqaruvi</b><span className="s">Tovarlar, banner, Uzum fayli</span></span><Icon n="down" size={16} className="side" /></button>}
-                <h2>Garaj</h2>
+                <div className="b1"><h2>Garaj</h2>
                 <ul className="list">{myCars.map((c) => (
                     <li key={c} className="mycar"><button aria-pressed={c === car} onClick={() => { buzz(); changeGarage({ cars: myCars, car: c }); }}><img src={carImg(carOf(c)!, true)} alt="" /><span><b>{c}</b><span className="s">{c === car ? "Tanlangan" : "Tanlash"}</span></span></button>
                         <button className="rnd" onClick={() => changeGarage(dropCar(garage, c))} aria-label={`${c}: garajdan olib tashlash`}><Icon n="trash" /></button></li>
                 ))}</ul>
-                <button className="btn g wide" style={{ marginTop: myCars.length ? 12 : 0 }} onClick={() => show("car")}><Icon n="plus" />Mashina qo&apos;shish</button>
-                <h2>Yoqtirganlar</h2>
-                {liked.length ? <ul className="grid">{liked.map(tile)}</ul> : <p className="s">Tovardagi yurakchani bossangiz, shu yerda saqlanadi.</p>}
-                <h2>Buyurtmalar</h2>
+                <button className="btn g wide" style={{ marginTop: myCars.length ? 12 : 0 }} onClick={() => show("car")}><Icon n="plus" />Mashina qo&apos;shish</button></div>
+                <div className="b4"><h2>Yoqtirganlar</h2>
+                {liked.length ? <ul className="grid">{liked.map(tile)}</ul> : <p className="s">Tovardagi yurakchani bossangiz, shu yerda saqlanadi.</p>}</div>
+                <div className="b2"><h2>Buyurtmalar</h2>
                 {orders?.length ? <ul className="list">{orders.slice(0, 5).map((o) => (
                     <li key={o.id}><button onClick={() => { setOrderId(o.id); go("order"); }}><Icon n="box" size={30} /><span><b>№{o.number}</b><span className="s">{TITLE[o.status][0]}</span></span><em>{som(o.total)}</em></button></li>
-                ))}</ul> : <p className="s">{tgUser ? (orders ? "Hali buyurtma bermagansiz." : "Yuklanmoqda") : "Buyurtmalar Telegram botda ko'rinadi."}</p>}
-                <h2>Do&apos;kon</h2>
+                ))}</ul> : <p className="s">{tgUser ? (orders ? "Hali buyurtma bermagansiz." : "Yuklanmoqda") : "Buyurtmalar Telegram botda ko'rinadi."}</p>}</div>
+                <div className="b3"><h2>Do&apos;kon</h2>
                 <ul className="list">
                     {uzumShop && <li><button onClick={() => uzum(uzumShop)}><UzumLogo size={30} /><span><b>Uzum Market&apos;dagi do&apos;konimiz</b></span><Icon n="out" size={20} /></button></li>}
                     <li><button onClick={() => show("credits")}><Icon n="image" size={28} /><span><b>Mashina rasmlari mualliflari</b></span><Icon n="down" size={16} className="side" /></button></li>
-                </ul>
+                </ul></div>
             </div></section>
 
             <section {...scr("admin")}><div className="in">{admin ? <AdminPanel say={say} oops={oops} backRef={adminBack} changed={() => router.refresh()} /> : <><h1>Boshqaruv</h1><p className="s" style={{ marginTop: 10 }}>Bu bo&apos;lim faqat do&apos;kon jamoasi uchun. Uni botdagi tugma orqali oching.</p></>}</div></section>
 
-            <section {...scr("item")}><div className="in">{sel && <>
+            <section {...scr("item")}><div className="in">{sel && <><div className="gal">
                 <Swipe onSwipe={(d) => setPic((n) => (n + d + sel.images.length) % Math.max(1, sel.images.length))} />
                 {sel.images.length > 1 && <div className="th" role="group" aria-label="Rasmlar">{sel.images.slice(0, 6).map((s, i) => (
                     <button key={s} aria-label={`${i + 1}-rasm`} aria-pressed={pic === i} onClick={() => setPic(i)}><img src={thumbImg(s)} alt="" className={sel.cutout ? "" : "cv"} /></button>
                 ))}</div>}
+                </div><div className="inf">
                 <div className="row ttl"><h1>{sel.name}</h1>{heart(sel)}</div>
                 <div className="row" style={{ marginTop: 14 }}><p className="price">{som(sel.price)} <small>so&apos;m</small></p>{sel.soldOut && <p className="s">Hozir tugagan</p>}</div>
                 {sel.cars.length > 0 && <p className="fit">{car && sel.cars.includes(car) ? <><Icon n="ok" />{car}&apos;ga mos keladi</> : <><Icon n="car" />{sel.cars.join(", ")} uchun</>}</p>}
                 {car && !sel.cars.includes(car) && <p className="s" style={{ marginTop: 8 }}>{car}&apos;ga mosligi ko&apos;rsatilmagan. Buyurtmadan oldin so&apos;rab oling.</p>}
+                {wide && buy && <div className="buy">{buy}</div>}
                 <dl>
                     <div><dt>Artikul</dt><dd><button className="cp" onClick={() => copy(sel.article)}>{sel.article} <Icon n="copy" /></button></dd></div>
                     {sel.brand && <div><dt>Brend</dt><dd>{sel.brand}</dd></div>}
                     {sel.specs.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
                 </dl>
                 {sel.uzumUrl && <button className="btn g wide" style={{ marginTop: 16 }} onClick={() => uzum(sel.uzumUrl!)}><UzumLogo size={24} />Uzum Market&apos;da olish <Icon n="out" /></button>}
-            </>}</div></section>
+            </div></>}</div></section>
 
-            <section {...scr("cart")}><div className="in">{count ? <>
+            <section {...scr("cart")}><div className="in">{count ? <><div className="cl">
                 <h1>Savat</h1>
                 {inCart.map((p) => (
                     <div className="line" key={p.article}>
@@ -482,22 +533,24 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                             <div className="row" style={{ marginTop: 6 }}><span className="price" style={{ fontSize: 18 }}>{som(p.price * cart[p.article])}</span><div className="step g sm">{step(cart[p.article], (n) => setItem(p.article, n), p.max, 0)}</div></div></div>
                     </div>
                 ))}
-                <h2>Yetkazish</h2>
+                </div><div className="cr">
+                {(!wide || tgUser) && <><h2>Yetkazish</h2>
                 <div className="seg">
                     <button className="g" aria-pressed={delivery === "KURYER"} onClick={() => setDelivery("KURYER")}><Icon n="truck" /><span>Kuryer<small>Toshkent va atrofi</small></span></button>
                     <button className="g" aria-pressed={delivery === "POCHTA"} onClick={() => setDelivery("POCHTA")}><Icon n="box" /><span>Pochta<small>Viloyatlarga</small></span></button>
                 </div>
                 <button className="f" style={{ marginTop: 12 }} onClick={() => show("map")}><Icon n="pin" /><span>{place ? place.address || "Joy belgilandi" : "Xaritadan joyni belgilang"}</span><Icon n="down" size={16} className="side" /></button>
                 <label className="f"><Icon n="shop" /><input value={extra} onChange={(e) => setExtra(e.target.value)} maxLength={80} placeholder="Uy, xonadon, mo'ljal" aria-label="Uy, xonadon, mo'ljal" autoComplete="off" /></label>
-                <label className="f"><Icon n="phone" /><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} placeholder="+998 90 123 45 67" aria-label="Telefon raqam" autoComplete="tel" /></label>
+                <label className="f"><Icon n="phone" /><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} placeholder="+998 90 123 45 67" aria-label="Telefon raqam" autoComplete="tel" /></label></>}
                 <dl className="sums">
                     <div><dt>Tovarlar</dt><dd>{som(total)} so&apos;m</dd></div>
-                    <div aria-live="polite"><dt>{courier ? `Kuryer${ship && typeof ship === "object" && "km" in ship ? `, ${String(ship.km).replace(".", ",")} km` : ""}` : "Pochtaga topshirish"}</dt><dd>{courier ? shipText(ship, !!place, tgUser) : "Bepul"}</dd></div>
+                    {(!wide || tgUser) && <div aria-live="polite"><dt>{courier ? `Kuryer${ship && typeof ship === "object" && "km" in ship ? `, ${String(ship.km).replace(".", ",")} km` : ""}` : "Pochtaga topshirish"}</dt><dd>{courier ? shipText(ship, !!place, tgUser) : "Bepul"}</dd></div>}
                 </dl>
-                {!courier && <p className="s">Pochta haqini o&apos;zingiz pochtaga to&apos;laysiz, u jamiga kirmaydi.</p>}
+                {wide && !tgUser && <p className="s">Yetkazish va to&apos;lov Telegram botda rasmiylashtiriladi.</p>}
+                {!courier && (!wide || tgUser) && <p className="s">Pochta haqini o&apos;zingiz pochtaga to&apos;laysiz, u jamiga kirmaydi.</p>}
                 <div className="row sumr"><span className="s">Jami</span><span className="price">{som(total + fee)} <small>so&apos;m</small></span></div>
                 {tgUser ? <Go wide onGo={checkout}>To&apos;lovga o&apos;tish</Go> : <a className="btn g wide" href={`${BOT_URL}?start=${inCart.length === 1 ? `p_${inCart[0].article}` : "shop"}`}>Telegram&apos;da buyurtma berish</a>}
-            </> : <><h1>Savat bo&apos;sh</h1><p className="s" style={{ margin: "10px 0 22px" }}>Tovarni oching va savatga qo&apos;shing.</p><Go onGo={() => go("catalog")}>Katalogni ochish</Go></>}</div></section>
+            </div></> : <><h1>Savat bo&apos;sh</h1><p className="s" style={{ margin: "10px 0 22px" }}>Tovarni oching va savatga qo&apos;shing.</p><Go onGo={() => go("catalog")}>Katalogni ochish</Go></>}</div></section>
 
             <section {...scr("pay")}><div className="in">{order && <>
                 <p className="s">Kartaga o&apos;tkaziladigan summa</p>
@@ -526,21 +579,16 @@ export function ShopApp({ products, banners, uzumShop, failed, openArticle, open
                 {tgUser ? <Go onGo={() => go("home")}>Do&apos;konga o&apos;tish</Go> : <a className="btn g" href={BOT_URL}>Botni ochish</a>}
             </>}</div></section>
 
-            <div className="dock" inert={screen !== "item"}>
-                {sel && !sel.soldOut && <>
-                    <div className="step g">{cart[sel.article] ? step(cart[sel.article], (n) => setItem(sel.article, n), sel.max, 0) : step(qty, setQty, sel.max, 1)}</div>
-                    <Go onGo={add}>{cart[sel.article] ? "Savatni ochish" : "Savatga qo'shish"}</Go>
-                </>}
-            </div>
-            <nav className="g" aria-label="Asosiy" inert={deep}>
-                <i style={{ transform: `translateX(${Math.max(0, TABS.findIndex((t) => t.id === screen)) * 100}%)` }} />
-                {TABS.map((t) => <button key={t.id} aria-current={screen === t.id ? "page" : undefined} onClick={() => { buzz(); go(t.id); }}><Icon n={t.icon} />{t.title}{t.id === "cart" && <b className={count ? "on" : ""}>{count || ""}</b>}</button>)}
+            {!wide && <div className="dock" inert={screen !== "item"}>{buy}</div>}
+            <nav className="g" aria-label="Asosiy" inert={deep && !wide}>
+                <i style={{ transform: `translateX(${Math.max(0, TABS.findIndex((t) => t.id === tab)) * 100}%)` }} />
+                {TABS.map((t) => <button key={t.id} aria-current={tab === t.id ? "page" : undefined} onClick={() => { buzz(); go(t.id); }}><Icon n={t.icon} />{t.title}{t.id === "cart" && <b className={count ? "on" : ""}>{count || ""}</b>}</button>)}
             </nav>
 
             <div className={`veil${sheet ? " on" : ""}`} onClick={shut} />
-            <div {...sh("car")} aria-label="Mashinangizni tanlang"><h2>Mashinangiz</h2>{sheet === "car" && <CarPicker picked={myCars} onPick={(c) => { buzz(); changeGarage(addCar(garage, c)); setFit(true); setTimeout(shut, 180); }} />}</div>
-            <div {...sh("credits")} aria-label="Rasm mualliflari"><h2>Rasm mualliflari</h2>{sheet === "credits" && <Credits onOpen={uzum} />}</div>
-            <div {...sh("map")} aria-label="Joyni belgilang"><h2>Qayerga yetkazamiz?</h2>{sheet === "map" && <MapPicker value={place} onError={say} onPick={(p) => { setPlace(p); shut(); }} />}</div>
+            <div {...sh("car")} aria-label="Mashinangizni tanlang"><h2>Mashinangiz</h2>{close}{sheet === "car" && <CarPicker picked={myCars} onPick={(c) => { buzz(); changeGarage(addCar(garage, c)); setFit(true); setTimeout(shut, 180); }} />}</div>
+            <div {...sh("credits")} aria-label="Rasm mualliflari"><h2>Rasm mualliflari</h2>{close}{sheet === "credits" && <Credits onOpen={uzum} />}</div>
+            <div {...sh("map")} aria-label="Joyni belgilang"><h2>Qayerga yetkazamiz?</h2>{close}{sheet === "map" && <MapPicker value={place} onError={say} onPick={(p) => { setPlace(p); shut(); }} />}</div>
             <div className={`toast g${toast ? " on" : ""}`} role="status">{toast}</div>
             <Sprite />
         </main>

@@ -5,7 +5,7 @@ type Btn = { text: string; style?: "primary" | "success" | "danger"; callback_da
 type Kb = { reply_markup: { inline_keyboard: Btn[][] } };
 const kb = (rows: Btn[][]): Kb => ({ reply_markup: { inline_keyboard: rows } });
 
-/** Mini App manzili. zayler.vercel.app ulangach env bilan almashtiriladi. */
+/** Mini App manzili (founder qarori: forhumo.uz/zayler qoladi). */
 export const appUrl = (query = "") => `${process.env.ZAYLER_APP_URL || "https://www.forhumo.uz/zayler"}${query}`;
 const app = (text: string, query = "", style?: Btn["style"]): Btn => ({ text, web_app: { url: appUrl(query) }, ...(style && { style }) });
 
